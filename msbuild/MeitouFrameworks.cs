@@ -2,7 +2,8 @@
 // deps/, checks its SHA-256, extracts it, and returns the assemblies to reference and the mod folders to deploy. Frameworks built from a local
 // clone (MeitouFrameworkSources) are skipped here; their project references are added by Meitou.Frameworks.targets. Also checks that every
 // locked framework names the same engine commit as the repository's engine submodule and that each manifest's dependency ranges accept the
-// versions present. Compiled by RoslynCodeTaskFactory, so only netstandard2.0 APIs.
+// versions present: the locked frameworks', the clones' and those of the repository's own mods (a top-level folder beside the lock holding a
+// meitou.json), which build and ship from the same commit. Compiled by RoslynCodeTaskFactory, so only netstandard2.0 APIs.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -48,6 +49,8 @@ public sealed class ResolveMeitouFrameworks : Task
                 manifests.Add(new KeyValuePair<string, Manifest>(source.Id ?? "", source));
             }
 
+            foreach (var sibling in RepositoryMods()) if (!present.ContainsKey(sibling.Id ?? "")) present[sibling.Id ?? ""] = sibling.Version ?? "";
+
             foreach (var entry in lockFile.Frameworks ?? new List<LockEntry>())
             {
                 if (sourceIds.Contains(entry.Id ?? "")) continue;
@@ -79,6 +82,19 @@ public sealed class ResolveMeitouFrameworks : Task
         {
             Log.LogError($"meitou.lock.json: {e.Message}");
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The manifests of the repository's own mods: every top-level folder beside the lock file holding a meitou.json.
+    /// </summary>
+    IEnumerable<Manifest> RepositoryMods()
+    {
+        var root = Path.GetDirectoryName(Path.GetFullPath(LockFile)) ?? ".";
+        foreach (var dir in Directory.GetDirectories(root))
+        {
+            var path = Path.Combine(dir, "meitou.json");
+            if (File.Exists(path)) yield return Read<Manifest>(path);
         }
     }
 
