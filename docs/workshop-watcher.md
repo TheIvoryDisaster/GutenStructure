@@ -124,7 +124,7 @@ To write one: start from `* * * * *` (every minute), set the minute and then the
 ## What a run does
 
 1. Schedules the next run.
-2. For each watched mod, reads the repository's releases and takes the newest published one (skipping drafts, and prereleases unless `-Prereleases`). Nothing happens if it was already uploaded.
+2. For each watched mod, reads the repository's releases (up to 500) and takes the newest published one with an asset matching the mod's `-Asset` pattern (skipping drafts, and prereleases unless `-Prereleases`), so a repository releasing several mods can feed one item per mod. Nothing happens if it was already uploaded.
 3. Downloads the one asset matching the pattern, and checks its SHA-256 against GitHub's asset digest and the `.sha256` asset when present; the two must agree.
 4. Unpacks it into a temporary folder, refusing any path that would land outside it.
 5. Runs steamcmd with the saved login to update the item, using the release title and link as the change note.

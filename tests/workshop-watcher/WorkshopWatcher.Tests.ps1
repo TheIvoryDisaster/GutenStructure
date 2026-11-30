@@ -92,6 +92,17 @@ Describe 'release selection' {
         (Select-WatchedRelease -Releases $releases -IncludePrereleases $true).id | Should -Be 3
     }
 
+    It 'skips releases of other mods in the same repository' {
+        $releases = @(
+            [pscustomobject]@{ id = 1; draft = $false; prerelease = $false; published_at = '2026-11-01T00:00:00Z'; assets = @([pscustomobject]@{ name = 'KenshiRaces-0.21.0.zip' }) }
+            [pscustomobject]@{ id = 2; draft = $false; prerelease = $false; published_at = '2026-11-02T00:00:00Z'; assets = @([pscustomobject]@{ name = 'KenshiRacesLeoma-0.21.0.zip' }) }
+            [pscustomobject]@{ id = 3; draft = $false; prerelease = $true; published_at = '2026-11-03T00:00:00Z'; assets = @([pscustomobject]@{ name = 'KenshiRaces-beta.zip' }) }
+        )
+        (Select-WatchedRelease -Releases $releases -IncludePrereleases $false -AssetPattern 'KenshiRaces-*.zip').id | Should -Be 1
+        (Select-WatchedRelease -Releases $releases -IncludePrereleases $false -AssetPattern 'KenshiRacesLeoma-*.zip').id | Should -Be 2
+        Select-WatchedRelease -Releases $releases -IncludePrereleases $false -AssetPattern 'KenshiAnimations-*.zip' | Should -BeNullOrEmpty
+    }
+
     It 'returns nothing when there is no eligible release' {
         Select-WatchedRelease -Releases @(New-TestRelease -Id 1 -Published '2026-11-01T00:00:00Z' -Draft $true) -IncludePrereleases $false |
             Should -BeNullOrEmpty
