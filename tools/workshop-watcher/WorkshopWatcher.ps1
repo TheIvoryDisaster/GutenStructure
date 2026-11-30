@@ -251,10 +251,20 @@ function Format-Schedule {
 
 #region Releases
 
-function Select-WatchedRelease {
-    param([object[]]$Releases, [bool]$IncludePrereleases)
+function Test-ReleaseHasAsset {
+    param($Release, [string]$Pattern)
 
-    $eligible = @($Releases | Where-Object { -not $_.draft -and ($IncludePrereleases -or -not $_.prerelease) })
+    return @(@($Release.assets) | Where-Object { $_ -and $_.name -like $Pattern -and $_.name -notlike '*.sha256' }).Count -gt 0
+}
+
+function Select-WatchedRelease {
+    # A repository releasing several mods (one tag prefix each) has releases of other mods too: only releases with an asset matching the
+    # item's pattern count.
+    param([object[]]$Releases, [bool]$IncludePrereleases, [string]$AssetPattern = '*')
+
+    $eligible = @($Releases | Where-Object {
+            -not $_.draft -and ($IncludePrereleases -or -not $_.prerelease) -and ($AssetPattern -eq '*' -or (Test-ReleaseHasAsset -Release $_ -Pattern $AssetPattern))
+        })
     if ($eligible.Count -eq 0) { return $null }
     return ($eligible | Sort-Object { [datetime]$_.published_at } -Descending | Select-Object -First 1)
 }
@@ -614,9 +624,16 @@ function Get-SidecarText {
 function Get-LatestRelease {
     param($Item)
 
-    # Piping unrolls the array that Windows PowerShell 5.1's Invoke-RestMethod returns as one object.
-    $releases = @(Invoke-GitHubJson -Path "repos/$($Item.repo)/releases?per_page=20" | ForEach-Object { $_ })
-    return Select-WatchedRelease -Releases $releases -IncludePrereleases ([bool]$Item.prereleases)
+    # Prereleases and other mods' releases can crowd a mod's release off the first page, so read up to five pages of 100.
+    $pattern = if ($Item.asset) { "$($Item.asset)" } else { '*.zip' }
+    for ($page = 1; $page -le 5; $page++) {
+        # Piping unrolls the array that Windows PowerShell 5.1's Invoke-RestMethod returns as one object.
+        $releases = @(Invoke-GitHubJson -Path "repos/$($Item.repo)/releases?per_page=100&page=$page" | ForEach-Object { $_ })
+        $release = Select-WatchedRelease -Releases $releases -IncludePrereleases ([bool]$Item.prereleases) -AssetPattern $pattern
+        if ($release -or $releases.Count -lt 100) { return $release }
+    }
+
+    return $null
 }
 
 function Publish-WatchedItem {
