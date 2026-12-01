@@ -12,6 +12,7 @@
     { "first": 4900, "mod": "animal.behaviors", "repo": "Meitou-Modding-Ecosystem/AnimalBehaviors" },
     { "first": 5000, "mod": "kenshi.races", "repo": "Meitou-Modding-Ecosystem/KenshiRaces" },
     { "first": 5100, "mod": "storage", "repo": "Meitou-Modding-Ecosystem/Storage" },
+    { "first": 5200, "mod": "open.arms", "repo": "Meitou-Modding-Ecosystem/OpenArms" },
     { "first": 7300, "mod": "fiefdom", "repo": "teppuM/meitou-fiefdom" }
   ]
 }
