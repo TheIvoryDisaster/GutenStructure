@@ -90,8 +90,9 @@ def candidates(releases: list[dict], slug: str, channel: str) -> list[Candidate]
 
 def newest(found: list[Candidate], channel: str) -> Candidate | None:
     """
-    Release channel: the highest version. Beta channel: the most recently published build of the highest version, since beta snapshots
-    of one version follow each other.
+    Release channel: the highest version. Beta channel: the most recently published beta snapshot of the highest version, since beta
+    snapshots of one version follow each other. The production release of that version only when it has no snapshot: it is promoted from
+    an older beta commit (release branch, older engine), so publishing it later doesn't make it newer than the beta head.
     """
     if not found:
         return None
@@ -99,7 +100,12 @@ def newest(found: list[Candidate], channel: str) -> Candidate | None:
     same = [candidate for candidate in found if candidate.version == top]
     if channel == "release":
         return same[0]
-    return max(same, key=lambda candidate: candidate.published)
+    snapshots = [candidate for candidate in same if is_snapshot(candidate.tag)]
+    return max(snapshots or same, key=lambda candidate: candidate.published)
+
+
+def is_snapshot(tag: str) -> bool:
+    return BETA_TAG.match(tag) is not None
 
 
 def is_newer(candidate: Candidate, current_tag: str, current_published: str) -> bool:
@@ -108,6 +114,10 @@ def is_newer(candidate: Candidate, current_tag: str, current_published: str) -> 
     current = version_of(current_tag)
     if candidate.version != current:
         return candidate.version > current
+    # Same version: a beta snapshot is newer than the production release (the release is cut from an older beta commit), and the other
+    # way round never; between two builds of one kind, the later published.
+    if is_snapshot(candidate.tag) != is_snapshot(current_tag):
+        return is_snapshot(candidate.tag)
     return candidate.published > current_published
 
 

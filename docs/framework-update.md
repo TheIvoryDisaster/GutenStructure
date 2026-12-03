@@ -51,7 +51,9 @@ the PR (workflow token) gets no `pull_request` CI: the workflow dispatches CI it
 ## What a run does
 
 1. For each locked framework, finds the newest immutable release on `channel`: `release` (default) takes `<slug>-v<version>`; `beta` also
-   takes `<slug>-<version>-beta.<commit>` snapshots. The rolling `<slug>-beta` never.
+   takes `<slug>-<version>-beta.<commit>` snapshots. The rolling `<slug>-beta` never. Within one version the beta channel takes
+   the latest snapshot over the production release, even one published later: the release is cut from an older beta commit with an older
+   engine, so taking it would move the lock's engine back and then hold it there.
 2. Hashes the release's zip and checks it against the release notes' `Zip SHA-256`; takes the engine commit from `Submodule engine at`. All
    locked frameworks must then name one engine commit, else the run fails.
 3. With `widen-ranges` (default on), a mod whose `dependencies` range excludes the new version gets its upper bound raised to the next breaking
