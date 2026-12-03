@@ -44,6 +44,6 @@ Pin both to the same GutenStructure commit. Pull requests from forks get a read-
 `.github/workflows/promotion-description-sweep.yml` runs at :07 and :37 every hour from GutenStructure's default branch and rewrites every
 open pull request into `main` or `release` in each unarchived Meitou-Modding-Ecosystem repository the org bot App is installed on, except
 MeitouClientSandbox (its `main` mirrors upstream). New repositories are covered once the App is installed on them ("All repositories"
-covers them without a step). It needs the App's ID and private key as GutenStructure repository secrets `MEITOU_BOT_APP_ID` and
-`MEITOU_BOT_KEY` (the org secrets of those names do not reach this user-owned repository), and the App's **Pull requests: Read and write**
-permission. Without the secrets the run does nothing. Run it by hand from Actions → Promotion description sweep.
+covers them without a step). It needs the App's ID and private key as secrets `MEITOU_BOT_APP_ID` and `MEITOU_BOT_KEY` in GutenStructure's
+**Default** environment (the org secrets of those names do not reach this user-owned repository; the Default environment's existing tokens
+are scoped to Projects and repository administration, not pull requests), and the App's **Pull requests: Read and write** permission. Without the secrets the run does nothing. Run it by hand from Actions → Promotion description sweep.
