@@ -12,6 +12,8 @@ name: Engine update
 on:
   schedule:
     - cron: '23 */3 * * *'
+  push:
+    branches: [beta]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +30,9 @@ jobs:
       app-id: ${{ secrets.MEITOU_BOT_APP_ID }}
       app-key: ${{ secrets.MEITOU_BOT_KEY }}
 ```
+
+GitHub delays or drops scheduled runs under load (some days the schedule fires once), so the caller also runs on each push to `beta`:
+every merge checks for a newer Meitou. A repository with only `main` uses `main` there and in `base`.
 
 Secrets `app-id`/`app-key` (optional, passed by name, never `secrets: inherit`): the org bot GitHub App (org secrets `MEITOU_BOT_APP_ID`,
 `MEITOU_BOT_KEY`; Contents and Pull requests read/write). With them the PR is opened with the App's token, so the caller's `pull_request`
