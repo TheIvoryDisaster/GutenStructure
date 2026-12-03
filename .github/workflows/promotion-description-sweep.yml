@@ -1,5 +1,5 @@
-# Writes the description of every open pull request into main or release, in every Meitou-Modding-Ecosystem repository the org bot App
-# is installed on, from its commit messages (docs/promotion-description.md). Covers repositories without the per-repo caller, new ones
+# Writes the description of every open pull request into main or release, in every Meitou-Modding-Ecosystem repository with a beta branch
+# that the org bot App is installed on, from its commit messages (docs/promotion-description.md). Covers repositories without the per-repo caller, new ones
 # included, and fork pull requests. Needs MEITOU_BOT_APP_ID and MEITOU_BOT_KEY in the Default environment; without them it does nothing.
 # Scheduled runs fire only from the default branch.
 name: Promotion description sweep

@@ -5,6 +5,8 @@ The generated part sits between two markers. Text above the start marker (the pr
 
     update --repo OWNER/NAME --pr N     rewrites one pull request (GH_TOKEN)
     sweep --owner ORG [--exclude NAME]  rewrites every open pull request into main or release in the repositories the token reaches
+                                        that promote beta -> main -> release (they have a beta branch)
+    restore --repo OWNER/NAME --pr N    puts back the last description written before the generated one (GraphQL edit history)
 """
 import argparse
 import json
@@ -191,12 +193,28 @@ def update(repo, number, token):
     return True
 
 
+def has_branch(repo, branch, token):
+    """True when the repository has the branch."""
+    try:
+        request(f"repos/{repo}/branches/{branch}", token)
+        return True
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+
+
 def sweep(owner, token, exclude):
-    """Rewrites every open pull request into main or release in the installation's repositories of owner."""
+    """Rewrites every open pull request into main or release in the installation's repositories of owner that have a beta branch.
+
+    In a repository without beta, main is where everyday work lands, so its pull requests keep the descriptions people write.
+    """
     repos = paged("installation/repositories", token, key="repositories")
     failures = 0
     for repo in repos:
         if repo["archived"] or repo["owner"]["login"].lower() != owner.lower() or repo["name"] in exclude:
+            continue
+        if not has_branch(repo["full_name"], "beta", token):
             continue
 
         for pull in paged(f"repos/{repo['full_name']}/pulls?state=open", token):
@@ -210,6 +228,37 @@ def sweep(owner, token, exclude):
                 print(f"::warning::{repo['full_name']}#{pull['number']}: HTTP {error.code}")
     return failures
 
+EDITS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { userContentEdits(first: 50) { nodes { editedAt diff } } }
+  }
+}
+"""
+
+
+def previous_body(edits):
+    """The newest description in the edit history (newest first) that holds no generated part, or None."""
+    for edit in edits:
+        diff = edit.get("diff")
+        if diff is not None and START not in diff:
+            return diff
+    return None
+
+
+def restore(repo, number, token):
+    """Puts back the description written before the generated one; returns True when it changed."""
+    owner, name = repo.split("/", 1)
+    data = request("graphql", token, {"query": EDITS_QUERY, "variables": {"owner": owner, "name": name, "number": number}}, "POST")
+    edits = data["data"]["repository"]["pullRequest"]["userContentEdits"]["nodes"]
+    edits.sort(key=lambda edit: edit["editedAt"], reverse=True)
+    body = previous_body(edits)
+    if body is None:
+        return False
+
+    request(f"repos/{repo}/pulls/{number}", token, {"body": body}, "PATCH")
+    return True
+
 #endregion
 
 
@@ -222,9 +271,15 @@ def main(argv=None):
     many = commands.add_parser("sweep")
     many.add_argument("--owner", required=True)
     many.add_argument("--exclude", action="append", default=[])
+    back = commands.add_parser("restore")
+    back.add_argument("--repo", required=True)
+    back.add_argument("--pr", type=int, required=True)
     args = parser.parse_args(argv)
 
     token = os.environ["GH_TOKEN"]
+    if args.command == "restore":
+        print("Restored" if restore(args.repo, args.pr, token) else "Nothing to restore")
+        return 0
     if args.command == "update":
         print("Updated" if update(args.repo, args.pr, token) else "Unchanged")
         return 0

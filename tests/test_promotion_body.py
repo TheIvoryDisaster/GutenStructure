@@ -78,5 +78,16 @@ class BodyTests(unittest.TestCase):
         self.assertTrue(body.endswith(pb.END))
 
 
+class RestoreTests(unittest.TestCase):
+    def test_the_newest_edit_without_a_generated_part_is_put_back(self):
+        edits = [{"editedAt": "3", "diff": "x\n" + pb.START + "\n" + pb.END},
+                 {"editedAt": "2", "diff": "Hand-written, second draft"},
+                 {"editedAt": "1", "diff": "Hand-written, first draft"}]
+        self.assertEqual(pb.previous_body(edits), "Hand-written, second draft")
+
+    def test_nothing_to_put_back_when_every_edit_is_generated(self):
+        self.assertIsNone(pb.previous_body([{"editedAt": "1", "diff": pb.START + pb.END}, {"editedAt": "0", "diff": None}]))
+
+
 if __name__ == "__main__":
     unittest.main()
