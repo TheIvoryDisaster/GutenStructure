@@ -65,5 +65,7 @@ jobs:
           git -C engine checkout --detach "$upstream"
           git -C engine submodule update --init --recursive
           echo "Upstream engine commit: $upstream" >> "$GITHUB_STEP_SUMMARY"
-          dotnet build -c Release
-          dotnet test -c Release --no-build
+          # -noAutoResponse skips the caller's Directory.Build.rsp: its AssemblyVersion stamp is the pinned release, and master's package
+          # validation refuses an engine stamped below the newest release (CP0003) whenever upstream has released past the pin.
+          dotnet build -c Release -noAutoResponse
+          dotnet test -c Release --no-build -noAutoResponse
