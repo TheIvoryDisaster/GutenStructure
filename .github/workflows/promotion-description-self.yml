@@ -1,0 +1,19 @@
+# GutenStructure's own caller of promotion-description.yml (docs/promotion-description.md), running the script from the pull request's head.
+name: Promotion description (self)
+
+on:
+  pull_request:
+    branches: [main, release]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  describe:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/promotion-description.yml
+    with:
+      tools-ref: ${{ github.event.pull_request.head.sha }}

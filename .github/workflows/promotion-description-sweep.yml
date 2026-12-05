@@ -1,0 +1,48 @@
+# Writes the description of every open pull request into main or release, in every Meitou-Modding-Ecosystem repository the org bot App
+# is installed on, from its commit messages (docs/promotion-description.md). Covers repositories without the per-repo caller, new ones
+# included, and fork pull requests. Needs MEITOU_BOT_APP_ID and MEITOU_BOT_KEY in the Default environment; without them it does nothing.
+# Scheduled runs fire only from the default branch.
+name: Promotion description sweep
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promotion-description-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    environment: Default
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HAS_APP: ${{ secrets.MEITOU_BOT_APP_ID != '' && secrets.MEITOU_BOT_KEY != '' }}
+    steps:
+      - name: Skip without the org bot App
+        if: env.HAS_APP != 'true'
+        run: echo "::notice::MEITOU_BOT_APP_ID and MEITOU_BOT_KEY are not set; nothing swept."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_APP == 'true'
+        with:
+          persist-credentials: false
+      - id: app
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.MEITOU_BOT_APP_ID }}
+          private-key: ${{ secrets.MEITOU_BOT_KEY }}
+          owner: Meitou-Modding-Ecosystem
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Sweep
+        if: env.HAS_APP == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        # The engine fork's main mirrors upstream and is not promoted.
+        run: python3 scripts/promotion_body.py sweep --owner Meitou-Modding-Ecosystem --exclude MeitouClientSandbox

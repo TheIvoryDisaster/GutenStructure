@@ -203,10 +203,12 @@ jobs:
           } > dist/notes.md
           cat dist/notes.md
 
+      # Named per package: a repo releasing several packages calls this workflow once per package in one run, and the run's artifacts share
+      # one namespace, so a shared name let a publish job download another package's zip.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.name.outputs.skipped != 'true'
         with:
-          name: mod-package
+          name: mod-package-${{ inputs.slug }}
           path: dist/
           retention-days: 3
           if-no-files-found: error
@@ -235,7 +237,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mod-package
+          name: mod-package-${{ inputs.slug }}
           path: dist
 
       - name: Check the artifact

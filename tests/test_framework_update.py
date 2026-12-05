@@ -37,6 +37,27 @@ class FrameworkUpdateTests(unittest.TestCase):
         self.assertTrue(is_newer(snapshot, "rivalry-core-0.6.0-beta.abc1234", "2026-11-20"))
         self.assertFalse(is_newer(snapshot, "rivalry-core-0.6.0-beta.abc1234", "2026-11-22"))
 
+    def test_beta_channel_keeps_the_beta_head_over_a_later_production_release(self):
+        # Rivalry Core 0.6.11: the release (cut from the release branch, older engine) was published after the newest beta snapshot.
+        releases = [
+            release("rivalry-core-0.6.11-beta.fde0201", "2026-12-01T06:09:26Z", prerelease=True),
+            release("rivalry-core-0.6.11-beta.e6f2e21", "2026-12-02T03:23:27Z", prerelease=True),
+            release("rivalry-core-beta", "2026-12-02T03:23:33Z", prerelease=True),
+            release("rivalry-core-v0.6.11", "2026-12-02T03:45:01Z"),
+        ]
+        candidate = newest(candidates(releases, "rivalry-core", "beta"), "beta")
+        self.assertEqual(candidate.tag, "rivalry-core-0.6.11-beta.e6f2e21")
+        self.assertTrue(is_newer(candidate, "rivalry-core-v0.6.11", "2026-12-02T03:45:01Z"))
+        self.assertTrue(is_newer(candidate, "rivalry-core-0.6.11-beta.fde0201", "2026-12-01T06:09:26Z"))
+        self.assertEqual(newest(candidates(releases, "rivalry-core", "release"), "release").tag, "rivalry-core-v0.6.11")
+
+    def test_beta_channel_takes_a_release_only_when_its_version_has_no_snapshot(self):
+        releases = [release("rivalry-core-0.6.11-beta.e6f2e21", "2026-12-02T03:23:27Z", prerelease=True),
+                    release("rivalry-core-v0.6.12", "2026-12-04T00:00:00Z")]
+        self.assertEqual(newest(candidates(releases, "rivalry-core", "beta"), "beta").tag, "rivalry-core-v0.6.12")
+        late_release = Candidate("rivalry-core-v0.6.11", (0, 6, 11), "2026-12-03", "", ())
+        self.assertFalse(is_newer(late_release, "rivalry-core-0.6.11-beta.e6f2e21", "2026-12-02"))
+
     def test_zip_asset_skips_the_rolling_beta_zip(self):
         assets = ({"name": "RivalryCore-0.7.0-beta.def5678.zip"}, {"name": "RivalryCore-beta.zip"}, {"name": "notes.txt"})
         self.assertEqual(zip_asset(Candidate("t", (0, 7, 0), "", "", assets), "RivalryCore")["name"], "RivalryCore-0.7.0-beta.def5678.zip")

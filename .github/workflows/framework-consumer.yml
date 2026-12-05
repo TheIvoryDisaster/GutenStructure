@@ -64,3 +64,15 @@ jobs:
           if dotnet build ConsumerMod/ConsumerMod.csproj --configuration Release > bad-range.log 2>&1; then cat bad-range.log; echo "built outside the range"; exit 1; fi
           grep -q "Move rivalry.core in the lock" bad-range.log || { cat bad-range.log; exit 1; }
           cp manifest.good ConsumerMod/meitou.json
+      - name: A mod of the same repository counts as present at its version
+        working-directory: ${{ env.CONSUMER }}
+        run: |
+          mkdir -p SiblingMod
+          echo '{ "id": "example.sibling", "version": "1.2.0", "apiVersion": 2 }' > SiblingMod/meitou.json
+          jq '.dependencies += [{ "id": "example.sibling", "version": ">=1.2.0 <1.3.0" }]' manifest.good > ConsumerMod/meitou.json
+          dotnet build ConsumerMod/ConsumerMod.csproj --configuration Release
+          echo '{ "id": "example.sibling", "version": "1.3.0", "apiVersion": 2 }' > SiblingMod/meitou.json
+          if dotnet build ConsumerMod/ConsumerMod.csproj --configuration Release > bad-sibling.log 2>&1; then cat bad-sibling.log; echo "built outside the sibling's range"; exit 1; fi
+          grep -q "example.sibling" bad-sibling.log || { cat bad-sibling.log; exit 1; }
+          rm -r SiblingMod
+          cp manifest.good ConsumerMod/meitou.json

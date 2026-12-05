@@ -42,7 +42,9 @@ builds and tests [a sample mod](../examples/framework-consumer) against `rivalry
 - Downloads each asset once from `https://github.com/<repo>/releases/download/<tag>/<asset>` into `deps/<tag>/`, checks its SHA-256, extracts
   it and references the assemblies its `meitou.json` lists. A wrong hash fails the build and leaves nothing in `deps/`.
 - Checks every dependency range in the present manifests (the repository's mods and the locked frameworks) against the versions present; a
-  missing non-optional dependency or a version outside the range fails the build.
+  missing non-optional dependency or a version outside the range fails the build. The repository's own mods (each top-level folder beside the
+  lock holding a `meitou.json`) count as present at their versions, so one repository can ship mods that depend on each other without locking
+  them.
 - Checks that every locked framework names one engine commit and that `engine/` is checked out at it: an error on CI, a warning locally.
 - `MeitouResolveFrameworks` also returns `MeitouFrameworkFolder` items (each extracted mod folder, `ModName` metadata) for a Play project to
   deploy.
