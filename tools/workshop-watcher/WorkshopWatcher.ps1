@@ -362,10 +362,22 @@ function Expand-ReleaseZip {
     return $root.TrimEnd('\', '/')
 }
 
+# A value for a VDF. steamcmd reads it up to the next double quote and applies no escapes (a written \n showed on Steam as "/n"),
+# so a double quote becomes a single one, a backslash a forward slash and each run of line breaks one space.
 function ConvertTo-VdfString {
     param([string]$Text)
 
-    return $Text.Replace('\', '\\').Replace('"', '\"').Replace("`r", '').Replace("`n", '\n')
+    $flat = [regex]::Replace($Text, '\s*[\r\n]+\s*', ' ')
+    return $flat.Replace('"', "'").Replace('\', '/')
+}
+
+# The change note: the release title (or its tag) and its link, on one line.
+function Get-ChangeNote {
+    param($Release)
+
+    $title = "$($Release.name)".Trim()
+    if (-not $title) { $title = $Release.tag_name }
+    return "$title $($Release.html_url)"
 }
 
 function New-WorkshopVdf {
@@ -677,9 +689,7 @@ function Publish-ReleaseToWorkshop {
     if ($actual -ne $expected) { throw "$($asset.name) SHA-256 is $actual, expected $expected." }
 
     $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $WorkDir 'content')
-    $note = "$($Release.name)".Trim()
-    if (-not $note) { $note = $Release.tag_name }
-    $note = "$note`n$($Release.html_url)"
+    $note = Get-ChangeNote -Release $Release
     $vdfPath = Join-Path $WorkDir 'workshop.vdf'
     Set-Content -Path $vdfPath -Value (New-WorkshopVdf -AppId $Item.appId -ItemId $Item.itemId -ContentFolder $content -ChangeNote $note) -Encoding UTF8
 
