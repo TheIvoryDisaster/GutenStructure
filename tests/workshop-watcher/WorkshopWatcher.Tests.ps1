@@ -178,12 +178,23 @@ Describe 'package staging' {
         }
     }
 
-    It 'writes an update-only VDF with escaped text' {
-        $vdf = New-WorkshopVdf -AppId 294100 -ItemId 3841311958 -ContentFolder 'C:\Temp\Mod' -ChangeNote "Say `"hi`"`nline 2"
+    It 'writes an update-only VDF with text steamcmd shows as written' {
+        $vdf = New-WorkshopVdf -AppId 294100 -ItemId 3841311958 -ContentFolder 'C:\Temp\Mod' -ChangeNote "Say `"hi`"`r`nline 2\3"
         $vdf | Should -Match '"publishedfileid"\s+"3841311958"'
         $vdf | Should -Match '"contentfolder"\s+"C:/Temp/Mod"'
-        $vdf | Should -Match ([regex]::Escape('"Say \"hi\"\nline 2"'))
+        $vdf | Should -Match ([regex]::Escape("`"changenote`"`t`t`"Say 'hi' line 2/3`""))
+        $vdf | Should -Not -Match '\\'
         $vdf | Should -Not -Match 'title|description|visibility|previewfile'
+    }
+
+    It 'builds the change note as the release title and link on one line' {
+        $release = [pscustomobject]@{ name = ' Bathhouse 0.1.76 '; tag_name = 'bathhouse-v0.1.76'; html_url = 'https://github.com/o/r/releases/tag/bathhouse-v0.1.76' }
+        Get-ChangeNote -Release $release | Should -Be 'Bathhouse 0.1.76 https://github.com/o/r/releases/tag/bathhouse-v0.1.76'
+    }
+
+    It 'falls back to the tag when the release has no title' {
+        $release = [pscustomobject]@{ name = ''; tag_name = 'bathhouse-v0.1.76'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release | Should -Be 'bathhouse-v0.1.76 https://x/y'
     }
 
     It 'refuses item ID 0, which would create a new item' {
