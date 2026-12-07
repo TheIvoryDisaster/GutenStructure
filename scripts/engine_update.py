@@ -131,9 +131,25 @@ def move_manifests(root: Path, floor: tuple[int, int, int], releases: list[dict]
         manifest["gameVersion"] = new
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         notes.append(f"- `{manifest_path.parent.name}` `gameVersion` `{old}` → `{new}`")
-        bump(manifest_path, releases, bumps)
+        bumped = bump(manifest_path, releases, bumps)
+        if bumped:
+            add_change(manifest_path.parent, bumped, floor, notes)
     if bumps:
         notes += ["", "Versions bumped so the release carries the change:", "", *bumps]
+
+
+def add_change(mod_dir: Path, version: str, floor: tuple[int, int, int], notes: list[str]) -> None:
+    """Puts the bumped version at the top of the mod's changes.json (its What's new list, newest first), when it keeps one."""
+    changes_path = mod_dir / "changes.json"
+    if not changes_path.exists():
+        return
+    changes = json.loads(changes_path.read_text(encoding="utf-8"))
+    if any(entry.get("version") == version for entry in changes):
+        return
+    line = f"Works with Meitou {format_version(floor)} and newer (it needs that version now)."
+    changes.insert(0, {"version": version, "lines": [line]})
+    changes_path.write_text(json.dumps(changes, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    notes.append(f"- `{mod_dir.name}/changes.json`: {version} \"{line}\"")
 
 
 def move_floor(root: Path, tag: str, releases: list[dict], notes: list[str]) -> None:
