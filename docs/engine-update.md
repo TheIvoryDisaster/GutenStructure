@@ -53,7 +53,9 @@ Inputs: `base` (default `beta`), `ci-workflow` (default `ci.yml`, must accept `w
   - `Directory.Build.rsp` to `-p:AssemblyVersion=<X.Y.Z>.0`, where `X.Y.Z` is the tag's release (a nightly counts as the release it leads
     to, as the game does);
   - each mod's `gameVersion` floor to `>=X.Y.Z`, dropping a cap at or below it;
-  - a mod version already released to the next patch (`scripts/release_bump.py`).
+  - a mod version already released to the next patch (`scripts/release_bump.py`), with a "Works with Meitou X.Y.Z and newer" entry at
+    the top of the mod's `changes.json` when it keeps one (`<Folder>/changes.json`: its What's new list, newest first, each entry
+    `{"version": "...", "lines": ["..."]}`).
 - Builds and tests on the new engine, commits to `engine-update/upstream`, opens `Meitou: Move engine to <tag>` labelled `needs-release`,
   waits for the caller's CI and merges when its Development readiness passes (with the bot App; see Secrets above).
 - A red PR stays open: the new Meitou broke something. Port it in that PR (skill `meitou-engine-release`).

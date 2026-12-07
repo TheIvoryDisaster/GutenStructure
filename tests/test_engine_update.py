@@ -93,6 +93,31 @@ class RepositoryTests(unittest.TestCase):
         self.run_update("--engine", "9" * 40, lock=[{"id": "x"}])
         self.assertEqual((self.root / "Directory.Build.rsp").read_text(), "-p:AssemblyVersion=0.22.2.0\n")
 
+    def released(self):
+        return mock.patch("scripts.engine_update.own_releases", return_value=[{"assets": [{"name": "Mod-0.1.0.zip"}]}])
+
+    def test_a_bumped_version_gets_a_line_in_changes_json(self):
+        changes = self.root / "Mod" / "changes.json"
+        changes.write_text(json.dumps([{"version": "0.1.0", "lines": ["First."]}]))
+        with self.released():
+            self.run_update("--current", "b" * 40)
+        self.assertEqual(json.loads(self.manifest.read_text())["version"], "0.1.1")
+        entries = json.loads(changes.read_text())
+        self.assertEqual([entry["version"] for entry in entries], ["0.1.1", "0.1.0"])
+        self.assertEqual(entries[0]["lines"], ["Works with Meitou 0.23.1 and newer (it needs that version now)."])
+        self.assertIn("changes.json", self.summary.read_text())
+
+    def test_an_unreleased_version_leaves_changes_json(self):
+        changes = self.root / "Mod" / "changes.json"
+        changes.write_text(json.dumps([{"version": "0.1.0", "lines": ["First."]}]))
+        self.run_update("--current", "b" * 40)
+        self.assertEqual(len(json.loads(changes.read_text())), 1)
+
+    def test_a_mod_without_changes_json_gets_none(self):
+        with self.released():
+            self.run_update("--current", "b" * 40)
+        self.assertFalse((self.root / "Mod" / "changes.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
