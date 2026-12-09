@@ -6,7 +6,7 @@ Standard GitHub-hosted runners build public repositories. Azure is reserved for 
 
 ## Reusable builds
 
-Call `.github/workflows/build-dotnet.yml` or `build-python.yml` from repository CI, pinned to a reviewed **40-character commit SHA**. See [caller examples](examples/README.md). These workflows have read-only repository permissions, no Azure authentication, no artifact publication, and no persisted checkout credentials. Repository build/test code is untrusted.
+Call `.github/workflows/build-dotnet.yml` or `build-python.yml` from repository CI, pinned to a reviewed **40-character commit SHA**. The zip keeps the mod's own DLL, every DLL its `meitou.json` lists under `assemblies` (a framework's exported contract) and the `private-assemblies` input (a library only the mod calls). See [caller examples](examples/README.md). These workflows have read-only repository permissions, no Azure authentication, no artifact publication, and no persisted checkout credentials. Repository build/test code is untrusted.
 
 ## Reusable mod packaging
 
