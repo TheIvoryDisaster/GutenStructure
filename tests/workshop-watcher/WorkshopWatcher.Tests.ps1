@@ -223,3 +223,27 @@ Describe 'steamcmd results' {
         Get-SteamUploadResult -ExitCode $exit -Output $output | Should -Be $result
     }
 }
+
+Describe 'GitHub token' {
+    BeforeEach {
+        $script:savedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    }
+    AfterEach {
+        $env:LOCALAPPDATA = $script:savedLocalAppData
+    }
+
+    It 'reads back a token saved by set-token' {
+        Save-GitHubToken -Token (ConvertTo-SecureString 'github_pat_test' -AsPlainText -Force)
+        Get-GitHubToken | Should -Be 'github_pat_test'
+    }
+
+    It 'sends the saved token to the GitHub API' {
+        Save-GitHubToken -Token (ConvertTo-SecureString 'github_pat_test' -AsPlainText -Force)
+        (Get-GitHubHeaders)['Authorization'] | Should -Be 'Bearer github_pat_test'
+    }
+
+    It 'sends no token when none is saved' {
+        (Get-GitHubHeaders).ContainsKey('Authorization') | Should -BeFalse
+    }
+}

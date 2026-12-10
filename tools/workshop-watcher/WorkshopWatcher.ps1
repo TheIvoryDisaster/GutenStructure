@@ -953,9 +953,15 @@ function Show-Status {
 
 function Set-GitHubTokenCommand {
     $secure = Read-Host 'Paste a fine-grained GitHub token with read-only Contents access to your private mod repositories' -AsSecureString
-    [void](New-Item -ItemType Directory -Path (Get-DataDir) -Force)
-    $secure | ConvertFrom-SecureString | Set-Content -Path (Get-TokenPath)
+    Save-GitHubToken -Token $secure
     Write-Host 'Token saved, encrypted for this Windows user.'
+}
+
+function Save-GitHubToken {
+    param([Parameter(Mandatory)][securestring]$Token)
+
+    [void](New-Item -ItemType Directory -Path (Get-DataDir) -Force)
+    $Token | ConvertFrom-SecureString | Set-Content -Path (Get-TokenPath)
 }
 
 function Invoke-Uninstall {
