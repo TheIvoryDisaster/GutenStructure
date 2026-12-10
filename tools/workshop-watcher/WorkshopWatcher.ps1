@@ -531,8 +531,14 @@ function Get-GitHubToken {
     $path = Get-TokenPath
     if (-not (Test-Path $path)) { return $null }
 
-    # The token file is encrypted with Windows DPAPI for this Windows user only.
-    $secure = Get-Content $path -Raw | ConvertTo-SecureString
+    # The token file is encrypted with Windows DPAPI for this Windows user only. Set-Content ends the file with a line break, which
+    # ConvertTo-SecureString refuses as a hex digit ("Input string was not in a correct format"), so it is trimmed first.
+    try {
+        $secure = (Get-Content $path -Raw).Trim() | ConvertTo-SecureString
+    }
+    catch {
+        throw "The saved GitHub token can't be read ($($_.Exception.Message)). Run: WorkshopWatcher.ps1 set-token"
+    }
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
         return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
