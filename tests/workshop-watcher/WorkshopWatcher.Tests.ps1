@@ -223,3 +223,33 @@ Describe 'steamcmd results' {
         Get-SteamUploadResult -ExitCode $exit -Output $output | Should -Be $result
     }
 }
+
+Describe 'GitHub token' {
+    BeforeEach {
+        $script:savedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    }
+    AfterEach {
+        $env:LOCALAPPDATA = $script:savedLocalAppData
+    }
+
+    It 'reads back a token saved by set-token' {
+        Save-GitHubToken -Token (ConvertTo-SecureString 'github_pat_test' -AsPlainText -Force)
+        Get-GitHubToken | Should -Be 'github_pat_test'
+    }
+
+    It 'sends the saved token to the GitHub API' {
+        Save-GitHubToken -Token (ConvertTo-SecureString 'github_pat_test' -AsPlainText -Force)
+        (Get-GitHubHeaders)['Authorization'] | Should -Be 'Bearer github_pat_test'
+    }
+
+    It 'tells the user to save the token again when the file cannot be read' {
+        [void](New-Item -ItemType Directory -Path (Get-DataDir) -Force)
+        Set-Content -Path (Get-TokenPath) -Value 'not a saved token'
+        { Get-GitHubToken } | Should -Throw '*Run: WorkshopWatcher.ps1 set-token*'
+    }
+
+    It 'sends no token when none is saved' {
+        (Get-GitHubHeaders).ContainsKey('Authorization') | Should -BeFalse
+    }
+}
