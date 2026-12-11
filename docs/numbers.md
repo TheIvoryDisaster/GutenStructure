@@ -30,6 +30,7 @@ A framework that takes a number from its dependents, such as Husbandry's `AddSki
 | 5000-5099 | `kenshi.races` | Meitou-Modding-Ecosystem/KenshiRaces |
 | 5100-5199 | `storage` | Meitou-Modding-Ecosystem/Storage |
 | 5200-5299 | `open.arms` | Meitou-Modding-Ecosystem/OpenArms |
+| 5300-5399 | `house.of.pancakes` | Meitou-Modding-Ecosystem/Tin-Fists-House-of-Pancakes |
 | 7300-7399 | `fiefdom` | teppuM/meitou-fiefdom |
 
 ## Rules
