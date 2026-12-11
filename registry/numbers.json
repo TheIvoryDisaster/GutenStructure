@@ -13,6 +13,7 @@
     { "first": 5000, "mod": "kenshi.races", "repo": "Meitou-Modding-Ecosystem/KenshiRaces" },
     { "first": 5100, "mod": "storage", "repo": "Meitou-Modding-Ecosystem/Storage" },
     { "first": 5200, "mod": "open.arms", "repo": "Meitou-Modding-Ecosystem/OpenArms" },
+    { "first": 5300, "mod": "house.of.pancakes", "repo": "Meitou-Modding-Ecosystem/Tin-Fists-House-of-Pancakes" },
     { "first": 7300, "mod": "fiefdom", "repo": "teppuM/meitou-fiefdom" }
   ]
 }
