@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    The What's new window (docs/whats-new.md). Import it from a mod repository's Directory.Build.targets. A mod project (a folder with
+    meitou.json) that keeps a changes.json beside it gets WhatsNew/WhatsNew.cs compiled in, changes.json embedded, and its internals shown to
+    <AssemblyName>.Tests. A test project that sets MeitouWhatsNewTests to true gets WhatsNew/WhatsNewTests.cs, which checks the mod's list.
+    Source, not a framework: each mod carries its own copy and references no other mod for it.
+  -->
+
+  <PropertyGroup>
+    <_MeitouWhatsNew Condition="Exists('$(MSBuildProjectDirectory)/meitou.json') and Exists('$(MSBuildProjectDirectory)/changes.json')">true</_MeitouWhatsNew>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_MeitouWhatsNew)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)WhatsNew/WhatsNew.cs" Link="WhatsNew/WhatsNew.cs" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/changes.json" LogicalName="GutenStructure.WhatsNew.changes.json" />
+    <InternalsVisibleTo Include="$(AssemblyName).Tests" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MeitouWhatsNewTests)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)WhatsNew/WhatsNewTests.cs" Link="WhatsNew/WhatsNewTests.cs" />
+  </ItemGroup>
+
+</Project>
