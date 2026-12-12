@@ -40,7 +40,8 @@ CI runs on it, beta's required check counts it and the workflow merges the PR on
 the PR (workflow token) gets no `pull_request` CI: the workflow dispatches CI itself and a maintainer merges the PR.
 
 Inputs: `base` (default `beta`), `ci-workflow` (default `ci.yml`, must accept `workflow_dispatch`), `test-project` (default `.`), `merge`
-(default `true`), `tools-ref` (the same commit as the `uses:` pin), `dotnet-version`.
+(default `true`), `bump-only` (space-separated package folders; see below), `tools-ref` (the same commit as the `uses:` pin),
+`dotnet-version`.
 
 ## What it does
 
@@ -55,7 +56,9 @@ Inputs: `base` (default `beta`), `ci-workflow` (default `ci.yml`, must accept `w
   - each mod's `gameVersion` floor to `>=X.Y.Z`, dropping a cap at or below it;
   - a mod version already released to the next patch (`scripts/release_bump.py`), with a "Works with Meitou X.Y.Z and newer" entry at
     the top of the mod's `changes.json` when it keeps one (`<Folder>/changes.json`: its What's new list, newest first, each entry
-    `{"version": "...", "lines": ["..."]}`).
+    `{"version": "...", "lines": ["..."]}`). With `bump-only` (a repository of several packages, e.g. KenshiRaces' core and its race
+    packs) only the named folders move; every other package gets the new floor but keeps its version, so it releases nothing until its
+    own next change, which ships with the floor. Its published zip stays the one built for its older floor, which newer Meitou still loads.
 - Builds and tests on the new engine, commits to `engine-update/upstream`, opens `Meitou: Move engine to <tag>` labelled `needs-release`,
   waits for the caller's CI and merges when its Development readiness passes (with the bot App; see Secrets above).
 - A red PR stays open: the new Meitou broke something. Port it in that PR (skill `meitou-engine-release`).

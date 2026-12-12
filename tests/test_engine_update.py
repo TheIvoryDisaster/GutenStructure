@@ -118,6 +118,30 @@ class RepositoryTests(unittest.TestCase):
             self.run_update("--current", "b" * 40)
         self.assertFalse((self.root / "Mod" / "changes.json").exists())
 
+    def test_bump_only_moves_every_floor_but_bumps_only_the_named_packages(self):
+        (self.root / "Pack").mkdir()
+        pack = self.root / "Pack" / "meitou.json"
+        pack.write_text(json.dumps({"id": "p", "version": "0.2.0", "gameVersion": ">=0.22.2"}))
+        released = [{"assets": [{"name": "Mod-0.1.0.zip"}, {"name": "Pack-0.2.0.zip"}]}]
+        with mock.patch("scripts.engine_update.own_releases", return_value=released):
+            self.run_update("--current", "b" * 40, "--bump-only", "Mod")
+        core = json.loads(self.manifest.read_text())
+        other = json.loads(pack.read_text())
+        self.assertEqual((core["version"], core["gameVersion"]), ("0.1.1", ">=0.23.1"))
+        self.assertEqual((other["version"], other["gameVersion"]), ("0.2.0", ">=0.23.1"))
+        self.assertIn("Versions kept", self.summary.read_text())
+        self.assertIn("`Pack`", self.summary.read_text())
+
+    def test_without_bump_only_every_released_package_moves_to_the_next_patch(self):
+        (self.root / "Pack").mkdir()
+        pack = self.root / "Pack" / "meitou.json"
+        pack.write_text(json.dumps({"id": "p", "version": "0.2.0", "gameVersion": ">=0.22.2"}))
+        released = [{"assets": [{"name": "Mod-0.1.0.zip"}, {"name": "Pack-0.2.0.zip"}]}]
+        with mock.patch("scripts.engine_update.own_releases", return_value=released):
+            self.run_update("--current", "b" * 40)
+        self.assertEqual(json.loads(self.manifest.read_text())["version"], "0.1.1")
+        self.assertEqual(json.loads(pack.read_text())["version"], "0.2.1")
+
 
 if __name__ == "__main__":
     unittest.main()

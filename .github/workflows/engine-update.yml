@@ -29,6 +29,12 @@ on:
         description: Merge the PR once the caller's CI is green.
         type: boolean
         default: true
+      bump-only:
+        description: >-
+          Space-separated package folders whose released version moves to the next patch with the floor; empty bumps every package. A
+          repository of several packages names its core ones, so the others release only with their own changes.
+        type: string
+        default: ''
       tools-ref:
         description: The GutenStructure ref the update script comes from; pin it to the same commit as this workflow.
         type: string
@@ -74,7 +80,9 @@ jobs:
           CI_WORKFLOW: ${{ inputs.ci-workflow }}
           TEST_PROJECT: ${{ inputs.test-project }}
           TOOLS_REF: ${{ inputs.tools-ref }}
+          BUMP_ONLY: ${{ inputs.bump-only }}
         run: |
+          [[ "$BUMP_ONLY" =~ ^[A-Za-z0-9._\ -]*$ ]] || { echo "invalid bump-only" >&2; exit 1; }
           [[ "$BASE" =~ ^[A-Za-z0-9._/-]+$ && "$CI_WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ && "$TOOLS_REF" =~ ^[A-Za-z0-9._/-]+$ ]] \
             || { echo "invalid base, ci-workflow or tools-ref" >&2; exit 1; }
           [[ "$TEST_PROJECT" != -* ]] || { echo "test-project cannot be an option" >&2; exit 1; }
@@ -96,8 +104,12 @@ jobs:
         id: engine
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          BUMP_ONLY: ${{ inputs.bump-only }}
         run: |
-          engine=$(python3 -I _gutenstructure/scripts/engine_update.py --summary "$RUNNER_TEMP/engine-update.md" --tag-out "$RUNNER_TEMP/tag.txt")
+          bump=()
+          for folder in $BUMP_ONLY; do bump+=("--bump-only=$folder"); done
+          engine=$(python3 -I _gutenstructure/scripts/engine_update.py --summary "$RUNNER_TEMP/engine-update.md" --tag-out "$RUNNER_TEMP/tag.txt" \
+            "${bump[@]}")
           if [ -z "$engine" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "The engine is on the newest upstream build, or follows the framework lock." >> "$GITHUB_STEP_SUMMARY"
