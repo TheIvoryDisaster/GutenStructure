@@ -8,7 +8,9 @@ With --engine <sha> (framework-update, after it moved the engine to the lock's c
 
 Either way the floor moves with the engine (docs/versioning.md): Directory.Build.rsp's `-p:AssemblyVersion=<X.Y.Z>.0` and each mod's
 `gameVersion` lower bound become the tag's release X.Y.Z (a nightly counts as the release it leads to, as the game does), a cap at or below
-the new floor goes, and a manifest whose version is already released moves to the next patch (scripts/release_bump.py).
+the new floor goes, and a manifest whose version is already released moves to the next patch (scripts/release_bump.py). With --bump-only
+<folder> (repeatable; a repository of several packages) only those folders' versions move: every other manifest still gets the new floor,
+so its next release carries it, but releases nothing for the engine move alone.
 
 Prints the new engine commit on stdout (empty when nothing moves) and writes the PR body to --summary.
 """
@@ -117,8 +119,10 @@ def move_rsp(root: Path, floor: tuple[int, int, int], notes: list[str]) -> None:
     notes.append(f"- `Directory.Build.rsp`: `{match.group(0) if match else '(none)'}` → `{stamp}`")
 
 
-def move_manifests(root: Path, floor: tuple[int, int, int], releases: list[dict], notes: list[str]) -> None:
+def move_manifests(root: Path, floor: tuple[int, int, int], releases: list[dict], notes: list[str],
+                   bump_only: set[str] | None = None) -> None:
     bumps: list[str] = []
+    kept: list[str] = []
     for manifest_path in sorted(root.glob("*/meitou.json")):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         old = manifest.get("gameVersion")
@@ -131,15 +135,37 @@ def move_manifests(root: Path, floor: tuple[int, int, int], releases: list[dict]
         manifest["gameVersion"] = new
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         notes.append(f"- `{manifest_path.parent.name}` `gameVersion` `{old}` → `{new}`")
-        bump(manifest_path, releases, bumps)
+        if bump_only is not None and manifest_path.parent.name not in bump_only:
+            kept.append(manifest_path.parent.name)
+            continue
+        bumped = bump(manifest_path, releases, bumps)
+        if bumped:
+            add_change(manifest_path.parent, bumped, floor, notes)
     if bumps:
         notes += ["", "Versions bumped so the release carries the change:", "", *bumps]
+    if kept:
+        notes += ["", "Versions kept (`--bump-only`): these packages release the new floor with their next change: "
+                  + ", ".join(f"`{name}`" for name in kept)]
 
 
-def move_floor(root: Path, tag: str, releases: list[dict], notes: list[str]) -> None:
+def add_change(mod_dir: Path, version: str, floor: tuple[int, int, int], notes: list[str]) -> None:
+    """Puts the bumped version at the top of the mod's changes.json (its What's new list, newest first), when it keeps one."""
+    changes_path = mod_dir / "changes.json"
+    if not changes_path.exists():
+        return
+    changes = json.loads(changes_path.read_text(encoding="utf-8"))
+    if any(entry.get("version") == version for entry in changes):
+        return
+    line = f"Works with Meitou {format_version(floor)} and newer (it needs that version now)."
+    changes.insert(0, {"version": version, "lines": [line]})
+    changes_path.write_text(json.dumps(changes, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    notes.append(f"- `{mod_dir.name}/changes.json`: {version} \"{line}\"")
+
+
+def move_floor(root: Path, tag: str, releases: list[dict], notes: list[str], bump_only: set[str] | None = None) -> None:
     floor = release_of(tag)
     move_rsp(root, floor, notes)
-    move_manifests(root, floor, releases, notes)
+    move_manifests(root, floor, releases, notes, bump_only)
 
 
 def own_releases() -> list[dict]:
@@ -158,7 +184,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tags", type=Path, help="JSON tag -> commit instead of the upstream repository's tags (tests)")
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--tag-out", type=Path, help="Where to write the tag the engine moves to")
+    parser.add_argument("--bump-only", action="append", metavar="FOLDER",
+                        help="Only this package folder's version moves to the next patch (repeatable); the others keep theirs")
     args = parser.parse_args(argv)
+    bump_only = set(args.bump_only) if args.bump_only else None
 
     root = args.root.resolve()
     tags = json.loads(args.tags.read_text(encoding="utf-8")) if args.tags else remote_tags(MEITOU)
@@ -169,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         if tag is None:
             print(f"engine {args.engine[:7]} carries no Meitou tag: the floor stays", file=sys.stderr)
             return 0
-        move_floor(root, tag, own_releases(), notes)
+        move_floor(root, tag, own_releases(), notes, bump_only)
         if args.summary and notes:
             args.summary.write_text("\n".join([f"The floor follows the engine to Meitou {tag}:", "", *notes]) + "\n", encoding="utf-8")
         return 0
@@ -186,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"engine is on {current_tag or current[:7]}, the newest upstream build", file=sys.stderr)
         return 0
     notes.append(f"- `engine`: `{current_tag or current[:7]}` → `{target}` (`{tags[target][:7]}`)")
-    move_floor(root, target, own_releases(), notes)
+    move_floor(root, target, own_releases(), notes, bump_only)
     if args.summary:
         body = [f"Moves the engine to {target}, the newest upstream Meitou build, with the floor that goes with it (GutenStructure "
                 "docs/engine-update.md):", "", *notes, "",

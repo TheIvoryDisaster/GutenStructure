@@ -1,8 +1,8 @@
 # Reusable: packages one Meitou code mod from the calling repository and publishes it as a GitHub Release asset.
 #
 # - package (read-only token, no persisted credentials): builds and tests the caller's code, packs <mod-folder>/ as it goes into
-#   Kenshi/mods/ (the mod's DLL, PDB, meitou.json, <mod-folder>.mod, items/ and its imported models; the game supplies its own
-#   assemblies) and uploads the zip and its SHA-256 as a workflow artifact. The version comes only from <mod-folder>/meitou.json.
+#   Kenshi/mods/ (the mod's DLL and PDB, the other DLLs meitou.json lists and private-assemblies, meitou.json, <mod-folder>.mod, items/
+#   and its imported models; the game supplies its own assemblies) and uploads the zip and its SHA-256 as a workflow artifact. The version comes only from <mod-folder>/meitou.json.
 # - publish (contents: write on the caller's own GITHUB_TOKEN): downloads that artifact and creates the release. It checks out only a pinned central
 #   publisher implementation and runs nothing from the caller. No secrets are accepted; callers must not pass secrets: inherit.
 #
@@ -32,6 +32,12 @@ on:
         required: true
       test-project:
         description: Project to test before packing; empty skips tests.
+        type: string
+        default: ''
+      private-assemblies:
+        description: >-
+          Space-separated DLLs the mod ships beside its own that the game does not supply and meitou.json does not list (a library only the
+          mod's code calls, e.g. LogisticsSeed.dll). The DLLs meitou.json lists under "assemblies" are always kept.
         type: string
         default: ''
       empty-data-mod:
@@ -79,7 +85,11 @@ jobs:
           SLUG: ${{ inputs.slug }}
           CHANNEL: ${{ inputs.channel }}
           TEST_PROJECT: ${{ inputs.test-project }}
+          PRIVATE_ASSEMBLIES: ${{ inputs.private-assemblies }}
         run: |
+          for dll in $PRIVATE_ASSEMBLIES; do
+            [[ "$dll" =~ ^[A-Za-z][A-Za-z0-9_.]{0,63}\.dll$ ]] || { echo "bad private-assemblies entry: $dll" >&2; exit 1; }
+          done
           [[ "$MOD_FOLDER" =~ ^[A-Za-z][A-Za-z0-9_]{0,63}$ ]] || { echo "bad mod-folder" >&2; exit 1; }
           [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "bad slug" >&2; exit 1; }
           [[ "$CHANNEL" == beta || "$CHANNEL" == release ]] || { echo "channel must be beta or release" >&2; exit 1; }
@@ -141,13 +151,28 @@ jobs:
           MOD_FOLDER: ${{ inputs.mod-folder }}
           LABEL: ${{ steps.name.outputs.label }}
           EMPTY_DATA_MOD: ${{ inputs.empty-data-mod }}
+          PRIVATE_ASSEMBLIES: ${{ inputs.private-assemblies }}
         run: |
           out="$RUNNER_TEMP/package/$MOD_FOLDER"
           dotnet publish "$MOD_FOLDER" -c Release -o "$out"
 
-          # Only the mod's own files: the game supplies its assemblies.
+          # Only the mod's own files: the game supplies its assemblies. The mod's own are its DLL, the DLLs meitou.json lists (an exported
+          # contract a dependent references) and the private-assemblies input, each with its PDB.
           find "$out" -mindepth 1 -maxdepth 1 ! -type f -exec rm -rf {} +
-          find "$out" -maxdepth 1 -type f ! -name "$MOD_FOLDER.dll" ! -name "$MOD_FOLDER.pdb" ! -name "$MOD_FOLDER.mod" ! -name meitou.json -delete
+          keep=("$MOD_FOLDER.dll" "$MOD_FOLDER.mod" meitou.json)
+          mapfile -t listed < <(jq -r '.assemblies // [] | .[]' "$MOD_FOLDER/meitou.json")
+          for dll in "${listed[@]}" $PRIVATE_ASSEMBLIES; do
+            [[ "$dll" =~ ^[A-Za-z][A-Za-z0-9_.]{0,63}\.dll$ ]] || { echo "bad assembly name: $dll" >&2; exit 1; }
+            keep+=("$dll")
+          done
+          for dll in "${keep[@]}"; do [[ "$dll" == *.dll ]] && keep+=("${dll%.dll}.pdb"); done
+          for f in "$out"/*; do
+            name=$(basename "$f")
+            printf '%s\n' "${keep[@]}" | grep -qxF "$name" || rm -f "$f"
+          done
+          for dll in "${listed[@]}" $PRIVATE_ASSEMBLIES; do
+            [ -f "$out/$dll" ] || { echo "$dll missing from the package" >&2; exit 1; }
+          done
 
           # The mod's game assets, as a local Play deploy lays them out: items/ (icons, animations) as it is, and the models in
           # Structures/ and ItemModels/ imported by the repository's tools/StructureImport (meshes, textures and collision under
@@ -188,12 +213,42 @@ jobs:
           if [ -f .gitmodules ]; then
             engine=$(git submodule status --recursive | awk '{sha=$1; sub(/^[-+U]/, "", sha); printf "- Submodule %s at %s\n", $2, sha}')
           fi
+          # Which Meitou builds load the mod, in words, from meitou.json's gameVersion. The game compares the range with the running
+          # build's release, so a nightly counts as the release it leads to. tests/test_supported_meitou.py runs this block.
+          # supported-meitou:start
+          supported=$(python3 - "$MOD_FOLDER/meitou.json" <<'PY'
+          import json, re, sys
+
+          def describe(text):
+              text = (text or "").strip()
+              if not text:
+                  return "Supported Meitou versions: any (the mod sets no `gameVersion`)."
+              parts = [re.fullmatch(r"(>=|<=|>|<|=)?\s*v?(\d+\.\d+\.\d+)", p) for p in text.split()]
+              ops = {(m.group(1) or "="): m.group(2) for m in parts if m}
+              if None in parts or len(ops) != len(parts):
+                  return f"Supported Meitou versions: `{text}`."
+              if set(ops) == {"="}:
+                  return f"Supported Meitou version: {ops['=']} only, its nightly builds included."
+              if set(ops) == {">="}:
+                  return f"Supported Meitou versions: {ops['>=']} and newer, {ops['>=']} nightly builds included."
+              if set(ops) == {">=", "<"}:
+                  return (f"Supported Meitou versions: {ops['>=']} and newer, up to but not including {ops['<']}"
+                          f" ({ops['>=']} nightly builds included).")
+              return f"Supported Meitou versions: `{text}`."
+
+          with open(sys.argv[1], encoding="utf-8") as f:
+              print(describe(json.load(f).get("gameVersion")))
+          PY
+          )
+          # supported-meitou:end
           {
             if [ "$CHANNEL" = beta ]; then
               echo "$MOD_FOLDER $VERSION from \`$GITHUB_REF_NAME\` (prerelease). Pin this tag, not the version: later beta builds can carry the same version."
             else
               echo "$MOD_FOLDER $VERSION."
             fi
+            echo
+            echo "$supported"
             echo
             echo "- Source: $GITHUB_REPOSITORY@$GITHUB_SHA"
             [ -n "$engine" ] && echo "$engine"
@@ -203,10 +258,12 @@ jobs:
           } > dist/notes.md
           cat dist/notes.md
 
+      # Named per package: a repo releasing several packages calls this workflow once per package in one run, and the run's artifacts share
+      # one namespace, so a shared name let a publish job download another package's zip.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.name.outputs.skipped != 'true'
         with:
-          name: mod-package
+          name: mod-package-${{ inputs.slug }}
           path: dist/
           retention-days: 3
           if-no-files-found: error
@@ -235,7 +292,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mod-package
+          name: mod-package-${{ inputs.slug }}
           path: dist
 
       - name: Check the artifact

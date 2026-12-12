@@ -92,6 +92,17 @@ Describe 'release selection' {
         (Select-WatchedRelease -Releases $releases -IncludePrereleases $true).id | Should -Be 3
     }
 
+    It 'skips releases of other mods in the same repository' {
+        $releases = @(
+            [pscustomobject]@{ id = 1; draft = $false; prerelease = $false; published_at = '2026-11-01T00:00:00Z'; assets = @([pscustomobject]@{ name = 'KenshiRaces-0.21.0.zip' }) }
+            [pscustomobject]@{ id = 2; draft = $false; prerelease = $false; published_at = '2026-11-02T00:00:00Z'; assets = @([pscustomobject]@{ name = 'KenshiRacesLeoma-0.21.0.zip' }) }
+            [pscustomobject]@{ id = 3; draft = $false; prerelease = $true; published_at = '2026-11-03T00:00:00Z'; assets = @([pscustomobject]@{ name = 'KenshiRaces-beta.zip' }) }
+        )
+        (Select-WatchedRelease -Releases $releases -IncludePrereleases $false -AssetPattern 'KenshiRaces-*.zip').id | Should -Be 1
+        (Select-WatchedRelease -Releases $releases -IncludePrereleases $false -AssetPattern 'KenshiRacesLeoma-*.zip').id | Should -Be 2
+        Select-WatchedRelease -Releases $releases -IncludePrereleases $false -AssetPattern 'KenshiAnimations-*.zip' | Should -BeNullOrEmpty
+    }
+
     It 'returns nothing when there is no eligible release' {
         Select-WatchedRelease -Releases @(New-TestRelease -Id 1 -Published '2026-11-01T00:00:00Z' -Draft $true) -IncludePrereleases $false |
             Should -BeNullOrEmpty
@@ -167,12 +178,23 @@ Describe 'package staging' {
         }
     }
 
-    It 'writes an update-only VDF with escaped text' {
-        $vdf = New-WorkshopVdf -AppId 294100 -ItemId 3841311958 -ContentFolder 'C:\Temp\Mod' -ChangeNote "Say `"hi`"`nline 2"
+    It 'writes an update-only VDF with text steamcmd shows as written' {
+        $vdf = New-WorkshopVdf -AppId 294100 -ItemId 3841311958 -ContentFolder 'C:\Temp\Mod' -ChangeNote "Say `"hi`"`r`nline 2\3"
         $vdf | Should -Match '"publishedfileid"\s+"3841311958"'
         $vdf | Should -Match '"contentfolder"\s+"C:/Temp/Mod"'
-        $vdf | Should -Match ([regex]::Escape('"Say \"hi\"\nline 2"'))
+        $vdf | Should -Match ([regex]::Escape("`"changenote`"`t`t`"Say 'hi' line 2/3`""))
+        $vdf | Should -Not -Match '\\'
         $vdf | Should -Not -Match 'title|description|visibility|previewfile'
+    }
+
+    It 'builds the change note as the release title and link on one line' {
+        $release = [pscustomobject]@{ name = ' Bathhouse 0.1.76 '; tag_name = 'bathhouse-v0.1.76'; html_url = 'https://github.com/o/r/releases/tag/bathhouse-v0.1.76' }
+        Get-ChangeNote -Release $release | Should -Be 'Bathhouse 0.1.76 https://github.com/o/r/releases/tag/bathhouse-v0.1.76'
+    }
+
+    It 'falls back to the tag when the release has no title' {
+        $release = [pscustomobject]@{ name = ''; tag_name = 'bathhouse-v0.1.76'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release | Should -Be 'bathhouse-v0.1.76 https://x/y'
     }
 
     It 'refuses item ID 0, which would create a new item' {
@@ -199,5 +221,35 @@ Describe 'steamcmd results' {
         @{ case = 'non-zero exit'; exit = 8; output = 'Success.'; result = 'failed' }
     ) {
         Get-SteamUploadResult -ExitCode $exit -Output $output | Should -Be $result
+    }
+}
+
+Describe 'GitHub token' {
+    BeforeEach {
+        $script:savedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    }
+    AfterEach {
+        $env:LOCALAPPDATA = $script:savedLocalAppData
+    }
+
+    It 'reads back a token saved by set-token' {
+        Save-GitHubToken -Token (ConvertTo-SecureString 'github_pat_test' -AsPlainText -Force)
+        Get-GitHubToken | Should -Be 'github_pat_test'
+    }
+
+    It 'sends the saved token to the GitHub API' {
+        Save-GitHubToken -Token (ConvertTo-SecureString 'github_pat_test' -AsPlainText -Force)
+        (Get-GitHubHeaders)['Authorization'] | Should -Be 'Bearer github_pat_test'
+    }
+
+    It 'tells the user to save the token again when the file cannot be read' {
+        [void](New-Item -ItemType Directory -Path (Get-DataDir) -Force)
+        Set-Content -Path (Get-TokenPath) -Value 'not a saved token'
+        { Get-GitHubToken } | Should -Throw '*Run: WorkshopWatcher.ps1 set-token*'
+    }
+
+    It 'sends no token when none is saved' {
+        (Get-GitHubHeaders).ContainsKey('Authorization') | Should -BeFalse
     }
 }

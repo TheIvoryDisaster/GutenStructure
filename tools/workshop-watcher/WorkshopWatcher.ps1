@@ -251,10 +251,20 @@ function Format-Schedule {
 
 #region Releases
 
-function Select-WatchedRelease {
-    param([object[]]$Releases, [bool]$IncludePrereleases)
+function Test-ReleaseHasAsset {
+    param($Release, [string]$Pattern)
 
-    $eligible = @($Releases | Where-Object { -not $_.draft -and ($IncludePrereleases -or -not $_.prerelease) })
+    return @(@($Release.assets) | Where-Object { $_ -and $_.name -like $Pattern -and $_.name -notlike '*.sha256' }).Count -gt 0
+}
+
+function Select-WatchedRelease {
+    # A repository releasing several mods (one tag prefix each) has releases of other mods too: only releases with an asset matching the
+    # item's pattern count.
+    param([object[]]$Releases, [bool]$IncludePrereleases, [string]$AssetPattern = '*')
+
+    $eligible = @($Releases | Where-Object {
+            -not $_.draft -and ($IncludePrereleases -or -not $_.prerelease) -and ($AssetPattern -eq '*' -or (Test-ReleaseHasAsset -Release $_ -Pattern $AssetPattern))
+        })
     if ($eligible.Count -eq 0) { return $null }
     return ($eligible | Sort-Object { [datetime]$_.published_at } -Descending | Select-Object -First 1)
 }
@@ -352,10 +362,22 @@ function Expand-ReleaseZip {
     return $root.TrimEnd('\', '/')
 }
 
+# A value for a VDF. steamcmd reads it up to the next double quote and applies no escapes (a written \n showed on Steam as "/n"),
+# so a double quote becomes a single one, a backslash a forward slash and each run of line breaks one space.
 function ConvertTo-VdfString {
     param([string]$Text)
 
-    return $Text.Replace('\', '\\').Replace('"', '\"').Replace("`r", '').Replace("`n", '\n')
+    $flat = [regex]::Replace($Text, '\s*[\r\n]+\s*', ' ')
+    return $flat.Replace('"', "'").Replace('\', '/')
+}
+
+# The change note: the release title (or its tag) and its link, on one line.
+function Get-ChangeNote {
+    param($Release)
+
+    $title = "$($Release.name)".Trim()
+    if (-not $title) { $title = $Release.tag_name }
+    return "$title $($Release.html_url)"
 }
 
 function New-WorkshopVdf {
@@ -509,8 +531,14 @@ function Get-GitHubToken {
     $path = Get-TokenPath
     if (-not (Test-Path $path)) { return $null }
 
-    # The token file is encrypted with Windows DPAPI for this Windows user only.
-    $secure = Get-Content $path -Raw | ConvertTo-SecureString
+    # The token file is encrypted with Windows DPAPI for this Windows user only. Set-Content ends the file with a line break, which
+    # ConvertTo-SecureString refuses as a hex digit ("Input string was not in a correct format"), so it is trimmed first.
+    try {
+        $secure = (Get-Content $path -Raw).Trim() | ConvertTo-SecureString
+    }
+    catch {
+        throw "The saved GitHub token can't be read ($($_.Exception.Message)). Run: WorkshopWatcher.ps1 set-token"
+    }
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
         return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
@@ -614,9 +642,16 @@ function Get-SidecarText {
 function Get-LatestRelease {
     param($Item)
 
-    # Piping unrolls the array that Windows PowerShell 5.1's Invoke-RestMethod returns as one object.
-    $releases = @(Invoke-GitHubJson -Path "repos/$($Item.repo)/releases?per_page=20" | ForEach-Object { $_ })
-    return Select-WatchedRelease -Releases $releases -IncludePrereleases ([bool]$Item.prereleases)
+    # Prereleases and other mods' releases can crowd a mod's release off the first page, so read up to five pages of 100.
+    $pattern = if ($Item.asset) { "$($Item.asset)" } else { '*.zip' }
+    for ($page = 1; $page -le 5; $page++) {
+        # Piping unrolls the array that Windows PowerShell 5.1's Invoke-RestMethod returns as one object.
+        $releases = @(Invoke-GitHubJson -Path "repos/$($Item.repo)/releases?per_page=100&page=$page" | ForEach-Object { $_ })
+        $release = Select-WatchedRelease -Releases $releases -IncludePrereleases ([bool]$Item.prereleases) -AssetPattern $pattern
+        if ($release -or $releases.Count -lt 100) { return $release }
+    }
+
+    return $null
 }
 
 function Publish-WatchedItem {
@@ -660,9 +695,7 @@ function Publish-ReleaseToWorkshop {
     if ($actual -ne $expected) { throw "$($asset.name) SHA-256 is $actual, expected $expected." }
 
     $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $WorkDir 'content')
-    $note = "$($Release.name)".Trim()
-    if (-not $note) { $note = $Release.tag_name }
-    $note = "$note`n$($Release.html_url)"
+    $note = Get-ChangeNote -Release $Release
     $vdfPath = Join-Path $WorkDir 'workshop.vdf'
     Set-Content -Path $vdfPath -Value (New-WorkshopVdf -AppId $Item.appId -ItemId $Item.itemId -ContentFolder $content -ChangeNote $note) -Encoding UTF8
 
@@ -926,9 +959,15 @@ function Show-Status {
 
 function Set-GitHubTokenCommand {
     $secure = Read-Host 'Paste a fine-grained GitHub token with read-only Contents access to your private mod repositories' -AsSecureString
-    [void](New-Item -ItemType Directory -Path (Get-DataDir) -Force)
-    $secure | ConvertFrom-SecureString | Set-Content -Path (Get-TokenPath)
+    Save-GitHubToken -Token $secure
     Write-Host 'Token saved, encrypted for this Windows user.'
+}
+
+function Save-GitHubToken {
+    param([Parameter(Mandatory)][securestring]$Token)
+
+    [void](New-Item -ItemType Directory -Path (Get-DataDir) -Force)
+    $Token | ConvertFrom-SecureString | Set-Content -Path (Get-TokenPath)
 }
 
 function Invoke-Uninstall {

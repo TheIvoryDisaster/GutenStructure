@@ -1,0 +1,47 @@
+# Reusable: writes the description of a pull request into main or release from its commit messages (docs/promotion-description.md).
+# Callers run it on pull_request opened, reopened and synchronize for branches main and release. Merge commits are left out, commits
+# with one subject share a bullet, and the attribution lines on top and notes below the end marker are kept. Reads and edits only the
+# triggering pull request with the caller's GITHUB_TOKEN (pull-requests: write); runs nothing from the caller. Not a required check.
+name: Promotion description
+
+on:
+  workflow_call:
+    inputs:
+      tools-ref:
+        description: The GutenStructure ref scripts/promotion_body.py comes from; pin it to the same commit as this workflow.
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  describe:
+    # A fork's pull request gets a read-only token; the org sweep (promotion-description-sweep.yml) covers it.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["main","release"]'), github.event.pull_request.base.ref)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: promotion-description-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TheIvoryDisaster/GutenStructure
+          ref: ${{ inputs.tools-ref }}
+          path: _gutenstructure
+          sparse-checkout: scripts/promotion_body.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Write the description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 _gutenstructure/scripts/promotion_body.py update --repo "$REPO" --pr "$PR"
