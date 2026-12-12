@@ -213,12 +213,42 @@ jobs:
           if [ -f .gitmodules ]; then
             engine=$(git submodule status --recursive | awk '{sha=$1; sub(/^[-+U]/, "", sha); printf "- Submodule %s at %s\n", $2, sha}')
           fi
+          # Which Meitou builds load the mod, in words, from meitou.json's gameVersion. The game compares the range with the running
+          # build's release, so a nightly counts as the release it leads to. tests/test_supported_meitou.py runs this block.
+          # supported-meitou:start
+          supported=$(python3 - "$MOD_FOLDER/meitou.json" <<'PY'
+          import json, re, sys
+
+          def describe(text):
+              text = (text or "").strip()
+              if not text:
+                  return "Supported Meitou versions: any (the mod sets no `gameVersion`)."
+              parts = [re.fullmatch(r"(>=|<=|>|<|=)?\s*v?(\d+\.\d+\.\d+)", p) for p in text.split()]
+              ops = {(m.group(1) or "="): m.group(2) for m in parts if m}
+              if None in parts or len(ops) != len(parts):
+                  return f"Supported Meitou versions: `{text}`."
+              if set(ops) == {"="}:
+                  return f"Supported Meitou version: {ops['=']} only, its nightly builds included."
+              if set(ops) == {">="}:
+                  return f"Supported Meitou versions: {ops['>=']} and newer, {ops['>=']} nightly builds included."
+              if set(ops) == {">=", "<"}:
+                  return (f"Supported Meitou versions: {ops['>=']} and newer, up to but not including {ops['<']}"
+                          f" ({ops['>=']} nightly builds included).")
+              return f"Supported Meitou versions: `{text}`."
+
+          with open(sys.argv[1], encoding="utf-8") as f:
+              print(describe(json.load(f).get("gameVersion")))
+          PY
+          )
+          # supported-meitou:end
           {
             if [ "$CHANNEL" = beta ]; then
               echo "$MOD_FOLDER $VERSION from \`$GITHUB_REF_NAME\` (prerelease). Pin this tag, not the version: later beta builds can carry the same version."
             else
               echo "$MOD_FOLDER $VERSION."
             fi
+            echo
+            echo "$supported"
             echo
             echo "- Source: $GITHUB_REPOSITORY@$GITHUB_SHA"
             [ -n "$engine" ] && echo "$engine"
