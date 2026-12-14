@@ -1,0 +1,45 @@
+# One-off (branch claude/floor-audit only): the oldest full Meitou release each org mod's beta source runs on.
+name: Floor audit
+on:
+  push:
+    branches: [claude/floor-audit]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: [husbandry, ashenhand, squadarena, logisticscore, bathhouse, warorchestration, kenshiraces, wayofthefist, animalbehaviors,
+               storage, openarms, formations, workbars, containercolors, kenzzz, tin-fists-house-of-pancakes, meitoumodtemplate]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: _gs
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Meitou-Modding-Ecosystem/${{ matrix.repo }}
+          ref: beta
+          path: mod
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: 11.0.x
+      - name: Audit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ matrix.repo }}
+        run: |
+          echo "-p:ApiCompatValidateAssemblies=false" >> mod/Directory.Build.rsp
+          dotnet build _gs/tools/refcheck/RefCheck.csproj -c Release -o "$RUNNER_TEMP/refcheck" -v q -nologo
+          python3 -I _gs/scripts/floor_audit.py --root mod --refcheck "$RUNNER_TEMP/refcheck/RefCheck.dll" --out "$RUNNER_TEMP/out" \
+            --cache "$RUNNER_TEMP/engines" --repo "$REPO" | tee "$RUNNER_TEMP/audit.jsonl"
+          cat "$RUNNER_TEMP/audit.jsonl" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: audit-${{ matrix.repo }}
+          path: ${{ runner.temp }}/audit.jsonl
