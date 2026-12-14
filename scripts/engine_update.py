@@ -4,13 +4,13 @@ Without --engine: a repository with no frameworks in meitou.lock.json moves its 
 nightly or full release, whichever is newer. A repository that locks frameworks follows their engine instead (framework-update), so this
 does nothing there.
 
-With --engine <sha> (framework-update, after it moved the engine to the lock's commit): only the floor below follows that commit's tag.
+The floor stays (docs/versioning.md): Directory.Build.rsp's `-p:AssemblyVersion=<X.Y.Z>.0` and each mod's `gameVersion` lower bound keep
+the oldest Meitou the mod already supports, so an engine move alone never drops players on an older Meitou. scripts/floor_fit.py raises a
+floor after the build, only where RefCheck finds that the floor's release lacks something the mod now calls. This script only makes sure
+Directory.Build.rsp turns off the engine's own public API check (`-p:ApiCompatValidateAssemblies=false`), which refuses an engine stamped
+below its baseline release, as a floor older than the pinned engine is.
 
-Either way the floor moves with the engine (docs/versioning.md): Directory.Build.rsp's `-p:AssemblyVersion=<X.Y.Z>.0` and each mod's
-`gameVersion` lower bound become the tag's release X.Y.Z (a nightly counts as the release it leads to, as the game does), a cap at or below
-the new floor goes, and a manifest whose version is already released moves to the next patch (scripts/release_bump.py). With --bump-only
-<folder> (repeatable; a repository of several packages) only those folders' versions move: every other manifest still gets the new floor,
-so its next release carries it, but releases nothing for the engine move alone.
+With --engine <sha> (framework-update, older workflows): only that rsp line; the floor stays here too.
 
 Prints the new engine commit on stdout (empty when nothing moves) and writes the PR body to --summary.
 """
@@ -36,6 +36,7 @@ TAG = re.compile(r"^v(\d+\.\d+\.\d+)(?:-nightly\.(\d{8})(?:\.(\d+))?)?$")
 RSP_STAMP = re.compile(r"-p:AssemblyVersion=(\d+\.\d+\.\d+)\.0")
 LOWER = re.compile(r">=?\s*(\d+\.\d+\.\d+)")
 UPPER = re.compile(r"\s*<\s*(\d+\.\d+\.\d+)")
+NO_API_CHECK = "-p:ApiCompatValidateAssemblies=false"
 
 
 # region Tags
@@ -102,6 +103,24 @@ def floored(range_text: str, floor: tuple[int, int, int]) -> str:
     return text
 
 
+def floor_of(range_text: str) -> tuple[int, int, int] | None:
+    match = LOWER.search(range_text or "")
+    return parse_version(match.group(1)) if match else None
+
+
+def keep_api_check_off(root: Path, notes: list[str]) -> None:
+    """Adds NO_API_CHECK to Directory.Build.rsp: the engine's public API check (engine Directory.Build.props) refuses an engine assembly
+    stamped below its baseline release (CP0003), and the floor stamp is older than the pinned engine whenever the floor stays."""
+    rsp = root / "Directory.Build.rsp"
+    if not rsp.exists():
+        return
+    text = rsp.read_text(encoding="utf-8")
+    if NO_API_CHECK in text.split():
+        return
+    rsp.write_text(text.rstrip("\n") + ("\n" if text.strip() else "") + NO_API_CHECK + "\n", encoding="utf-8")
+    notes.append(f"- `Directory.Build.rsp`: adds `{NO_API_CHECK}`, so the engine builds with a floor stamp older than itself")
+
+
 def move_rsp(root: Path, floor: tuple[int, int, int], notes: list[str]) -> None:
     rsp = root / "Directory.Build.rsp"
     if not rsp.exists():
@@ -119,11 +138,15 @@ def move_rsp(root: Path, floor: tuple[int, int, int], notes: list[str]) -> None:
     notes.append(f"- `Directory.Build.rsp`: `{match.group(0) if match else '(none)'}` → `{stamp}`")
 
 
-def move_manifests(root: Path, floor: tuple[int, int, int], releases: list[dict], notes: list[str],
+def move_manifests(root: Path, floors: dict[str, tuple[int, int, int]], releases: list[dict], notes: list[str],
                    bump_only: set[str] | None = None) -> None:
+    """Raises each named folder's gameVersion floor (folder -> floor), bumping its version when it is already released."""
     bumps: list[str] = []
     kept: list[str] = []
     for manifest_path in sorted(root.glob("*/meitou.json")):
+        if manifest_path.parent.name not in floors:
+            continue
+        floor = floors[manifest_path.parent.name]
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         old = manifest.get("gameVersion")
         if old is None:
@@ -162,12 +185,6 @@ def add_change(mod_dir: Path, version: str, floor: tuple[int, int, int], notes: 
     notes.append(f"- `{mod_dir.name}/changes.json`: {version} \"{line}\"")
 
 
-def move_floor(root: Path, tag: str, releases: list[dict], notes: list[str], bump_only: set[str] | None = None) -> None:
-    floor = release_of(tag)
-    move_rsp(root, floor, notes)
-    move_manifests(root, floor, releases, notes, bump_only)
-
-
 def own_releases() -> list[dict]:
     """The repository's GitHub releases, for the patch bump; none outside Actions."""
     repository = os.environ.get("GITHUB_REPOSITORY")
@@ -179,28 +196,21 @@ def own_releases() -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path("."))
-    parser.add_argument("--engine", help="Only move the floor to this engine commit's tag (framework-update)")
+    parser.add_argument("--engine", help="framework-update moved the engine to this commit: only check Directory.Build.rsp")
     parser.add_argument("--current", help="The engine commit now pinned (default: HEAD:engine)")
     parser.add_argument("--tags", type=Path, help="JSON tag -> commit instead of the upstream repository's tags (tests)")
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--tag-out", type=Path, help="Where to write the tag the engine moves to")
-    parser.add_argument("--bump-only", action="append", metavar="FOLDER",
-                        help="Only this package folder's version moves to the next patch (repeatable); the others keep theirs")
     args = parser.parse_args(argv)
-    bump_only = set(args.bump_only) if args.bump_only else None
 
     root = args.root.resolve()
     tags = json.loads(args.tags.read_text(encoding="utf-8")) if args.tags else remote_tags(MEITOU)
     notes: list[str] = []
 
     if args.engine:
-        tag = tag_of(tags, args.engine)
-        if tag is None:
-            print(f"engine {args.engine[:7]} carries no Meitou tag: the floor stays", file=sys.stderr)
-            return 0
-        move_floor(root, tag, own_releases(), notes, bump_only)
+        keep_api_check_off(root, notes)
         if args.summary and notes:
-            args.summary.write_text("\n".join([f"The floor follows the engine to Meitou {tag}:", "", *notes]) + "\n", encoding="utf-8")
+            args.summary.write_text("\n".join(notes) + "\n", encoding="utf-8")
         return 0
 
     if locks_frameworks(root):
@@ -215,12 +225,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"engine is on {current_tag or current[:7]}, the newest upstream build", file=sys.stderr)
         return 0
     notes.append(f"- `engine`: `{current_tag or current[:7]}` → `{target}` (`{tags[target][:7]}`)")
-    move_floor(root, target, own_releases(), notes, bump_only)
+    keep_api_check_off(root, notes)
     if args.summary:
-        body = [f"Moves the engine to {target}, the newest upstream Meitou build, with the floor that goes with it (GutenStructure "
-                "docs/engine-update.md):", "", *notes, "",
-                "**Needs a release** for players to get the new floor. A red CI here means the new Meitou broke something: port it in this PR "
-                "(skill `meitou-engine-release`)."]
+        body = [f"Moves the engine to {target}, the newest upstream Meitou build (GutenStructure docs/engine-update.md). Each mod keeps its "
+                "`gameVersion` floor unless the floor check below finds that its floor release lacks something the mod calls.", "", *notes, "",
+                "A red CI here means the new Meitou broke something: port it in this PR (skill `meitou-engine-release`)."]
         args.summary.write_text("\n".join(body) + "\n", encoding="utf-8")
     if args.tag_out:
         args.tag_out.write_text(target + "\n", encoding="utf-8")
