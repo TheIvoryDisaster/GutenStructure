@@ -396,3 +396,39 @@ Describe 'description kept in the repository' {
         Should -Invoke Invoke-GitHubJson -ParameterFilter { $Path -eq 'repos/o/r/contents/docs/workshop/description.txt?ref=mod-v1.0.0' }
     }
 }
+
+Describe 'description from the default branch and forced runs' {
+    It 'reads the default branch when the release''s tag has no description file' {
+        Mock Get-RepoFile { if ($Ref -eq '' -and $Path -eq 'docs/workshop/5.txt') { 'on beta' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'mod-v1.0.0' | Should -Be 'on beta'
+    }
+
+    It 'prefers the tag''s file to the default branch''s' {
+        Mock Get-RepoFile { if ($Ref -eq 'mod-v1.0.0' -and $Path -eq 'docs/workshop/description.txt') { 'at tag' } elseif ($Ref -eq '') { 'on beta' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'mod-v1.0.0' | Should -Be 'at tag'
+    }
+
+    It 'asks GitHub for the default branch without a ref' {
+        Mock Invoke-GitHubJson { [pscustomobject]@{ content = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('x')) } }
+        Get-RepoFile -Repo 'o/r' -Path 'docs/workshop/description.txt' -Ref '' | Should -Be 'x'
+        Should -Invoke Invoke-GitHubJson -ParameterFilter { $Path -eq 'repos/o/r/contents/docs/workshop/description.txt' }
+    }
+
+    It 'limits a run to the item given' {
+        $items = @([pscustomobject]@{ itemId = 1 }, [pscustomobject]@{ itemId = 2 })
+        @(Select-RunItems -Items $items -ItemId 2).itemId | Should -Be @(2)
+        @(Select-RunItems -Items $items -ItemId 0).Count | Should -Be 2
+    }
+
+    It 'uploads an already uploaded release again with -Force' {
+        Mock Write-WatcherLog { }
+        Mock Get-LatestRelease { [pscustomobject]@{ id = 7; tag_name = 'v7' } }
+        Mock Publish-ReleaseToWorkshop { }
+        $item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        $state = [pscustomobject]@{ 'o/r#5' = [pscustomobject]@{ releaseId = 7 } }
+        Publish-WatchedItem -Config $null -Item $item -State $state -Preview $false -Force $false
+        Should -Invoke Publish-ReleaseToWorkshop -Times 0 -Exactly
+        Publish-WatchedItem -Config $null -Item $item -State $state -Preview $false -Force $true
+        Should -Invoke Publish-ReleaseToWorkshop -Times 1 -Exactly
+    }
+}
