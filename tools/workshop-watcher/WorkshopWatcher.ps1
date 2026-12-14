@@ -697,12 +697,12 @@ function Invoke-GitHubJson {
     return Invoke-RestMethod -Uri "https://api.github.com/$Path" -Headers (Get-GitHubHeaders) -UseBasicParsing
 }
 
-# The item's Workshop description kept in the repository at a ref: docs/workshop/<item ID>.txt, else docs/workshop/description.txt (a
-# repository with one item); nothing when it has neither.
+# The item's Workshop description kept in the repository at a ref: docs/workshop/<item ID>.txt or .bbcode, else description.txt or
+# .bbcode (a repository with one item); nothing when it has none.
 function Get-RepoDescription {
     param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref)
 
-    foreach ($name in @("$ItemId.txt", 'description.txt')) {
+    foreach ($name in @("$ItemId.txt", "$ItemId.bbcode", 'description.txt', 'description.bbcode')) {
         $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $Ref
         if ($null -ne $file) { return $file }
     }

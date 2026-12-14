@@ -128,7 +128,7 @@ To write one: start from `* * * * *` (every minute), set the minute and then the
 3. Downloads the one asset matching the pattern, and checks its SHA-256 against GitHub's asset digest and the `.sha256` asset when present; the two must agree.
 4. Unpacks it into a temporary folder, refusing any path that would land outside it.
 5. Runs steamcmd with the saved login to update the item, using the release title and link as the change note. The description:
-   - From the repository when it has `docs/workshop/<item ID>.txt`, else `docs/workshop/description.txt` (a repository with one item), at the release's tag: Steam BBCode, no double quotes or backslashes, at most 8000 characters.
+   - From the repository when it has `docs/workshop/<item ID>.txt` (or `.bbcode`), else `docs/workshop/description.txt` (or `.bbcode`; a repository with one item), at the release's tag: Steam BBCode, no double quotes or backslashes, at most 8000 characters.
    - Otherwise, for a Meitou mod, the item's current description read from Steam's public Web API (not for private or friends-only items).
    - For a Meitou mod (a `meitou.json` at the ZIP's root), the first line starting `Requires MeitouClient` is set to the `gameVersion` floor (and cap, if any), for example `Requires MeitouClient 0.27.1 or newer.`, and added at the top when there is none. Leave that line out of a repository file.
    - A description steamcmd can't carry (a double quote, a backslash, over 8000 characters) is left as it is on Steam, with a line in `watcher.log`.
