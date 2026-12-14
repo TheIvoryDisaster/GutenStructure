@@ -253,3 +253,83 @@ Describe 'GitHub token' {
         (Get-GitHubHeaders).ContainsKey('Authorization') | Should -BeFalse
     }
 }
+
+Describe 'MeitouClient line in the description' {
+    BeforeAll {
+        Mock Write-WatcherLog { }
+    }
+
+    It 'names the floor of the game version range' {
+        Get-MeitouVersionLine -GameVersion '>=0.27.1' | Should -Be 'Requires MeitouClient 0.27.1 or newer.'
+    }
+
+    It 'names the cap when the range has one' {
+        Get-MeitouVersionLine -GameVersion '>=0.27.1 <0.28.0' | Should -Be 'Requires MeitouClient 0.27.1 or newer, below 0.28.0.'
+    }
+
+    It 'gives no line for a range without a floor' {
+        Get-MeitouVersionLine -GameVersion '*' | Should -BeNullOrEmpty
+    }
+
+    It 'adds the line at the top of a description without one' {
+        Set-MeitouVersionLine -Description "[b]My mod[/b]`nDoes things." -Line 'Requires MeitouClient 0.27.1 or newer.' |
+            Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`n[b]My mod[/b]`nDoes things."
+    }
+
+    It 'replaces an older line in place and keeps the rest' {
+        $old = "Intro`r`nRequires MeitouClient 0.26.0 or newer.`r`nMore text`r`nRequires MeitouClient written later by hand"
+        Set-MeitouVersionLine -Description $old -Line 'Requires MeitouClient 0.27.1 or newer.' |
+            Should -BeExactly "Intro`r`nRequires MeitouClient 0.27.1 or newer.`r`nMore text`r`nRequires MeitouClient written later by hand"
+    }
+
+    It 'uploads no description when the line is already current' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current "Requires MeitouClient 0.27.1 or newer.`n`nText" -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'leaves the description alone when Steam does not return it' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current $null -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'leaves a description with a double quote or backslash alone, as steamcmd cannot upload it as written' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current 'Say "hi"' -Label 'x' | Should -BeNullOrEmpty
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current 'C:\Mods' -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'leaves a description alone when the line would pass Steam''s length limit' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current ('a' * 7990) -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'reads the game version from the meitou.json at the content root' {
+        $folder = Join-Path $TestDrive 'meitou-mod'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        Set-Content -Path (Join-Path $folder 'meitou.json') -Value '{ "id": "x", "gameVersion": ">=0.27.1" }'
+        Get-MeitouGameVersion -ContentFolder $folder | Should -Be '>=0.27.1'
+    }
+
+    It 'reads no game version for a mod without meitou.json' {
+        Get-MeitouGameVersion -ContentFolder $TestDrive | Should -BeNullOrEmpty
+    }
+
+    It 'puts the description in the VDF with its line breaks' {
+        $vdf = New-WorkshopVdf -AppId 233860 -ItemId 1 -ContentFolder 'C:\Mod' -ChangeNote 'x' -Description "Requires MeitouClient 0.27.1 or newer.`r`n`r`nText"
+        $vdf | Should -Match ([regex]::Escape("`"description`"`t`t`"Requires MeitouClient 0.27.1 or newer.`n`nText`""))
+    }
+
+    It 'reads the description from Steam and uploads it with the line' {
+        Mock Invoke-RestMethod {
+            [pscustomobject]@{ response = [pscustomobject]@{ publishedfiledetails = @([pscustomobject]@{ result = 1; description = 'Text' }) } }
+        }
+        $folder = Join-Path $TestDrive 'steam-mod'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        Set-Content -Path (Join-Path $folder 'meitou.json') -Value '{ "gameVersion": ">=0.27.1" }'
+        $item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        Get-ItemDescriptionUpdate -Item $item -ContentFolder $folder -Label 'x' | Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`nText"
+    }
+
+    It 'leaves the description alone when Steam has no details for the item' {
+        Mock Invoke-RestMethod {
+            [pscustomobject]@{ response = [pscustomobject]@{ publishedfiledetails = @([pscustomobject]@{ result = 9 }) } }
+        }
+        Get-WorkshopDescription -ItemId 5 | Should -BeNullOrEmpty
+    }
+}
