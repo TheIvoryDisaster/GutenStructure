@@ -30,6 +30,7 @@ param(
     [string]$Account,
     [switch]$DryRun,
     [switch]$RemoveData,
+    [switch]$Force,
     [switch]$ScheduledRun
 )
 
@@ -711,24 +712,28 @@ function Invoke-GitHubJson {
     return Invoke-RestMethod -Uri "https://api.github.com/$Path" -Headers (Get-GitHubHeaders) -UseBasicParsing
 }
 
-# The item's Workshop description kept in the repository at a ref: docs/workshop/<item ID>.txt or .bbcode, else description.txt or
-# .bbcode (a repository with one item); nothing when it has none.
+# The item's Workshop description kept in the repository: docs/workshop/<item ID>.txt or .bbcode, else description.txt or .bbcode (a
+# repository with one item), at the release's tag, else on the default branch (a release made before the file); nothing when there is none.
 function Get-RepoDescription {
     param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref)
 
-    foreach ($name in @("$ItemId.txt", "$ItemId.bbcode", 'description.txt', 'description.bbcode')) {
-        $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $Ref
-        if ($null -ne $file) { return $file }
+    foreach ($at in @($Ref, '')) {
+        foreach ($name in @("$ItemId.txt", "$ItemId.bbcode", 'description.txt', 'description.bbcode')) {
+            $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $at
+            if ($null -ne $file) { return $file }
+        }
     }
     return $null
 }
 
-# A text file's content at a ref, or nothing when GitHub has no such file.
+# A text file's content at a ref (the default branch when empty), or nothing when GitHub has no such file.
 function Get-RepoFile {
     param([string]$Repo, [string]$Path, [string]$Ref)
 
+    $query = ''
+    if ($Ref) { $query = "?ref=$([uri]::EscapeDataString($Ref))" }
     try {
-        $file = Invoke-GitHubJson -Path "repos/$Repo/contents/$($Path)?ref=$([uri]::EscapeDataString($Ref))"
+        $file = Invoke-GitHubJson -Path "repos/$Repo/contents/$Path$query"
     }
     catch {
         if (Test-NotFoundError -ErrorRecord $_) { return $null }
@@ -804,8 +809,16 @@ function Get-LatestRelease {
     return $null
 }
 
+# The watched items a run covers: all, or the one with -ItemId.
+function Select-RunItems {
+    param([object[]]$Items, [long]$ItemId)
+
+    if (-not $ItemId) { return $Items }
+    return @($Items | Where-Object { [long]$_.itemId -eq $ItemId })
+}
+
 function Publish-WatchedItem {
-    param($Config, $Item, $State, [bool]$Preview)
+    param($Config, $Item, $State, [bool]$Preview, [bool]$Force)
 
     $label = "$($Item.repo) -> item $($Item.itemId)"
     $release = Get-LatestRelease -Item $Item
@@ -816,7 +829,7 @@ function Publish-WatchedItem {
 
     $key = Get-ItemKey -Item $Item
     $last = Get-ItemState -State $State -Key $key
-    if ($last -and "$($last.releaseId)" -eq "$($release.id)") {
+    if (-not $Force -and $last -and "$($last.releaseId)" -eq "$($release.id)") {
         Write-WatcherLog "$label`: $($release.tag_name) already uploaded"
         return
     }
@@ -908,7 +921,7 @@ function Complete-WorkshopUpload {
 }
 
 function Invoke-WatchRun {
-    param([bool]$Preview, [bool]$FromSchedule)
+    param([bool]$Preview, [bool]$FromSchedule, [bool]$Force, [long]$OnlyItemId)
 
     $config = Get-WatcherConfig
     if ($FromSchedule) {
@@ -925,9 +938,11 @@ function Invoke-WatchRun {
     $lock = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
     try {
         $state = Get-WatcherState
-        foreach ($item in $config.items) {
+        $items = @(Select-RunItems -Items $config.items -ItemId $OnlyItemId)
+        if ($OnlyItemId -and $items.Count -eq 0) { throw "Item $OnlyItemId is not watched. Run: WorkshopWatcher.ps1 status" }
+        foreach ($item in $items) {
             try {
-                Publish-WatchedItem -Config $config -Item $item -State $state -Preview $Preview
+                Publish-WatchedItem -Config $config -Item $item -State $state -Preview $Preview -Force $Force
             }
             catch {
                 Write-WatcherLog "$($item.repo) -> item $($item.itemId): $($_.Exception.Message)"
@@ -1177,7 +1192,8 @@ COMMANDS
                -Cron "<expression>"    a cron expression, e.g. -Cron "0 9 * * 1-5"
   preview      Show the next run times for a schedule without changing anything.
                Same options as schedule, plus -Count <n> (default 5).
-  run          Check now and upload anything new. -DryRun downloads and verifies but does not upload.
+  run          Check now and upload anything new. -DryRun downloads and verifies but does not upload. -Force uploads each
+               item's newest release again (to send a new description); -ItemId limits the run to one item.
   status       Show the account, schedule, next run, watched items and recent log lines.
   set-token    Save a read-only GitHub token, needed only for private repositories.
   uninstall    Remove the scheduled task. -RemoveData also deletes steamcmd, the saved Steam login and settings.
@@ -1236,7 +1252,7 @@ function Invoke-WatcherCommand {
         'remove-item' { Remove-WatchedItem -Repo $Repo -ItemId $ItemId }
         'schedule' { Set-WatcherSchedule -Schedule (New-WatcherSchedule -Every $Every -At $At -Cron $Cron) }
         'preview' { Show-NextRuns -Schedule (New-WatcherSchedule -Every $Every -At $At -Cron $Cron) -Count $Count }
-        'run' { Invoke-WatchRun -Preview $DryRun.IsPresent -FromSchedule $ScheduledRun.IsPresent }
+        'run' { Invoke-WatchRun -Preview $DryRun.IsPresent -FromSchedule $ScheduledRun.IsPresent -Force $Force.IsPresent -OnlyItemId $ItemId }
         'status' { Show-Status }
         'set-token' { Set-GitHubTokenCommand }
         'uninstall' { Invoke-Uninstall -DeleteData $RemoveData.IsPresent }
