@@ -381,23 +381,103 @@ function Get-ChangeNote {
 }
 
 function New-WorkshopVdf {
-    param([long]$AppId, [long]$ItemId, [string]$ContentFolder, [string]$ChangeNote)
+    param([long]$AppId, [long]$ItemId, [string]$ContentFolder, [string]$ChangeNote, [string]$Description)
 
     # A positive item ID only ever updates an existing item; 0 would create a new one.
     if ($ItemId -le 0) { throw 'The Workshop item ID must be a positive number.' }
 
     $folder = ConvertTo-VdfString -Text ($ContentFolder.Replace('\', '/'))
     $note = ConvertTo-VdfString -Text $ChangeNote
-    # Title, description, preview and visibility are left out so the item keeps its current values.
-    return @"
-"workshopitem"
-{
-	"appid"		"$AppId"
-	"publishedfileid"		"$ItemId"
-	"contentfolder"		"$folder"
-	"changenote"		"$note"
+    # Title, preview and visibility are left out so the item keeps its current values; the description only when given.
+    $lines = @(
+        '"workshopitem"'
+        '{'
+        "`t`"appid`"`t`t`"$AppId`""
+        "`t`"publishedfileid`"`t`t`"$ItemId`""
+        "`t`"contentfolder`"`t`t`"$folder`""
+        "`t`"changenote`"`t`t`"$note`""
+    )
+    # steamcmd reads a value up to the next double quote and keeps its line breaks (Get-DescriptionUpdate refuses quotes and backslashes).
+    if ($Description) { $lines += "`t`"description`"`t`t`"$($Description.Replace("`r", ''))`"" }
+    $lines += '}'
+    return ($lines -join "`n")
 }
-"@
+
+#endregion
+
+#region Description
+
+$script:MeitouLinePattern = '(?m)^Requires MeitouClient [^\r\n]*'
+$script:MaxDescriptionLength = 8000
+
+# The mod's Meitou game version range from the meitou.json at the content's root; nothing for a mod without one (not a Meitou mod).
+function Get-MeitouGameVersion {
+    param([string]$ContentFolder)
+
+    $path = Join-Path $ContentFolder 'meitou.json'
+    if (-not (Test-Path $path)) { return $null }
+
+    $manifest = Get-Content $path -Raw | ConvertFrom-Json
+    if (-not $manifest.PSObject.Properties['gameVersion']) { return $null }
+    return "$($manifest.gameVersion)"
+}
+
+# The description's line naming the oldest MeitouClient the mod runs on (the range's floor) and, when the range has one, its cap.
+function Get-MeitouVersionLine {
+    param([string]$GameVersion)
+
+    if ($GameVersion -notmatch '>=\s*v?(\d+(\.\d+)*)') { return $null }
+    $line = "Requires MeitouClient $($Matches[1]) or newer"
+    if ($GameVersion -match '(^|\s)<\s*v?(\d+(\.\d+)*)') { $line += ", below $($Matches[2])" }
+    return "$line."
+}
+
+# The description with its MeitouClient line replaced, or the line added at the top when it has none.
+function Set-MeitouVersionLine {
+    param([string]$Description, [Parameter(Mandatory)][string]$Line)
+
+    if ($Description -match $script:MeitouLinePattern) {
+        return ([regex]$script:MeitouLinePattern).Replace($Description, $Line.Replace('$', '$$'), 1)
+    }
+    if (-not $Description) { return $Line }
+    return "$Line`n`n$Description"
+}
+
+# The item's current description from Steam's public Web API; nothing when Steam doesn't give it (a private or friends-only item).
+function Get-WorkshopDescription {
+    param([long]$ItemId)
+
+    $body = @{ itemcount = 1; 'publishedfileids[0]' = $ItemId }
+    $uri = 'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/'
+    $response = Invoke-RestMethod -Method Post -Uri $uri -Body $body -UseBasicParsing
+    $details = @($response.response.publishedfiledetails)[0]
+    if (-not $details -or "$($details.result)" -ne '1' -or -not $details.PSObject.Properties['description']) { return $null }
+    return "$($details.description)"
+}
+
+# The description to upload so it names the mod's oldest supported MeitouClient; nothing when it already does or can't be changed safely.
+function Get-DescriptionUpdate {
+    param([string]$GameVersion, $Current, [string]$Label)
+
+    $line = Get-MeitouVersionLine -GameVersion $GameVersion
+    if (-not $line) { return $null }
+    if ($null -eq $Current) {
+        Write-WatcherLog "$Label`: Steam didn't return the item's description (private or friends-only?); description left as it is"
+        return $null
+    }
+    # steamcmd would end the value at a double quote, and its handling of a backslash is unverified: leave such descriptions alone.
+    if ($Current.Contains('"') -or $Current.Contains('\')) {
+        Write-WatcherLog "$Label`: the description has a double quote or backslash, which steamcmd can't upload as written; add this line by hand: $line"
+        return $null
+    }
+
+    $updated = Set-MeitouVersionLine -Description $Current -Line $line
+    if ($updated -ceq $Current) { return $null }
+    if ($updated.Length -gt $script:MaxDescriptionLength) {
+        Write-WatcherLog "$Label`: the description would pass Steam's $($script:MaxDescriptionLength) characters; add this line by hand: $line"
+        return $null
+    }
+    return $updated
 }
 
 #endregion
@@ -696,8 +776,10 @@ function Publish-ReleaseToWorkshop {
 
     $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $WorkDir 'content')
     $note = Get-ChangeNote -Release $Release
+    $description = Get-ItemDescriptionUpdate -Item $Item -ContentFolder $content -Label $label
+    $vdf = New-WorkshopVdf -AppId $Item.appId -ItemId $Item.itemId -ContentFolder $content -ChangeNote $note -Description $description
     $vdfPath = Join-Path $WorkDir 'workshop.vdf'
-    Set-Content -Path $vdfPath -Value (New-WorkshopVdf -AppId $Item.appId -ItemId $Item.itemId -ContentFolder $content -ChangeNote $note) -Encoding UTF8
+    Set-Content -Path $vdfPath -Value $vdf -Encoding UTF8
 
     if ($Preview) {
         Write-WatcherLog "$label`: dry run, would upload $($Release.tag_name) ($($asset.name), sha256 $actual) from $content"
@@ -706,6 +788,23 @@ function Publish-ReleaseToWorkshop {
     }
 
     Complete-WorkshopUpload -Config $Config -Item $Item -State $State -Release $Release -Sha256 $actual -VdfPath $vdfPath -WorkDir $WorkDir
+}
+
+# A Meitou mod's description with its MeitouClient line brought up to date, or nothing to leave the description as it is.
+function Get-ItemDescriptionUpdate {
+    param($Item, [string]$ContentFolder, [string]$Label)
+
+    $gameVersion = Get-MeitouGameVersion -ContentFolder $ContentFolder
+    if (-not $gameVersion) { return $null }
+
+    try {
+        $current = Get-WorkshopDescription -ItemId $Item.itemId
+    }
+    catch {
+        Write-WatcherLog "$Label`: couldn't read the description from Steam ($($_.Exception.Message)); description left as it is"
+        return $null
+    }
+    return (Get-DescriptionUpdate -GameVersion $gameVersion -Current $current -Label $Label)
 }
 
 function Complete-WorkshopUpload {
