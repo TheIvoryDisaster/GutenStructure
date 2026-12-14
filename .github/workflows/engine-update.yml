@@ -1,8 +1,9 @@
 # Reusable: keeps the caller's engine submodule on the newest upstream Meitou build and proposes each move as a PR (docs/engine-update.md).
 #
 # - check (read-only token, no persisted credentials): runs scripts/engine_update.py from GutenStructure at tools-ref. In a repository with no
-#   frameworks locked it picks the newest VlcekM/MeitouClient tag (nightly or full release), moves the engine submodule there and moves
-#   Directory.Build.rsp and each gameVersion floor with it, then builds and tests the caller. Uploads the changed files and the result.
+#   frameworks locked it picks the newest VlcekM/MeitouClient tag (nightly or full release) and moves the engine submodule there, then builds
+#   and tests the caller. Each gameVersion floor stays unless scripts/floor_fit.py finds (RefCheck) that the floor's release lacks something
+#   the mod calls; then it rises to the oldest release that has it. Uploads the changed files and the result.
 #   A repository that locks frameworks follows their engine through framework-update, so nothing happens there.
 # - propose (contents, pull-requests and actions: write on the caller's own GITHUB_TOKEN; runs nothing from the caller): commits those files
 #   to engine-update/upstream, opens or updates the PR into the base branch, dispatches the caller's CI on it, waits for it and merges when it
@@ -31,8 +32,8 @@ on:
         default: true
       bump-only:
         description: >-
-          Space-separated package folders whose released version moves to the next patch with the floor; empty bumps every package. A
-          repository of several packages names its core ones, so the others release only with their own changes.
+          Space-separated package folders whose released version moves to the next patch when their floor rises; empty bumps every
+          package. A repository of several packages names its core ones, so the others release only with their own changes.
         type: string
         default: ''
       tools-ref:
@@ -47,7 +48,7 @@ on:
         description: true when the engine moved.
         value: ${{ jobs.check.outputs.changed }}
       tested:
-        description: success or failure of the build and tests on the new engine.
+        description: success or failure of the build, tests and floor check on the new engine.
         value: ${{ jobs.check.outputs.tested }}
     secrets:
       app-id:
@@ -72,7 +73,7 @@ jobs:
       contents: read
     outputs:
       changed: ${{ steps.engine.outputs.changed }}
-      tested: ${{ steps.test.outcome }}
+      tested: ${{ steps.collect.outputs.outcome }}
     steps:
       - name: Validate inputs
         env:
@@ -104,12 +105,8 @@ jobs:
         id: engine
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BUMP_ONLY: ${{ inputs.bump-only }}
         run: |
-          bump=()
-          for folder in $BUMP_ONLY; do bump+=("--bump-only=$folder"); done
-          engine=$(python3 -I _gutenstructure/scripts/engine_update.py --summary "$RUNNER_TEMP/engine-update.md" --tag-out "$RUNNER_TEMP/tag.txt" \
-            "${bump[@]}")
+          engine=$(python3 -I _gutenstructure/scripts/engine_update.py --summary "$RUNNER_TEMP/engine-update.md" --tag-out "$RUNNER_TEMP/tag.txt")
           if [ -z "$engine" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "The engine is on the newest upstream build, or follows the framework lock." >> "$GITHUB_STEP_SUMMARY"
@@ -135,18 +132,40 @@ jobs:
         run: |
           set -o pipefail
           dotnet test "$TEST_PROJECT" --configuration Release 2>&1 | tee "$RUNNER_TEMP/test.log"
+      # The floor stays unless the floor's release lacks something a mod calls (docs/versioning.md, "gameVersion").
+      - name: Check each floor against its release
+        id: floor
+        if: steps.engine.outputs.changed == 'true'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BUMP_ONLY: ${{ inputs.bump-only }}
+        run: |
+          bump=()
+          for folder in $BUMP_ONLY; do bump+=("--bump-only=$folder"); done
+          dotnet build _gutenstructure/tools/refcheck/RefCheck.csproj -c Release -o "$RUNNER_TEMP/refcheck" -v q -nologo
+          python3 -I _gutenstructure/scripts/floor_fit.py --refcheck "$RUNNER_TEMP/refcheck/RefCheck.dll" --out "$RUNNER_TEMP/floor" \
+            --cache "$RUNNER_TEMP/engines" --engine "$(cat "$RUNNER_TEMP/engine.txt")" --summary "$RUNNER_TEMP/engine-update.md" "${bump[@]}"
       - name: Collect the changed files
+        id: collect
         if: steps.engine.outputs.changed == 'true'
         env:
-          OUTCOME: ${{ steps.test.outcome }}
+          TESTED: ${{ steps.test.outcome }}
+          FLOOR: ${{ steps.floor.outcome }}
         run: |
           out="$RUNNER_TEMP/update"
           mkdir -p "$out/files"
-          git diff --name-only -- Directory.Build.rsp '*/meitou.json' > "$out/paths.txt"
+          OUTCOME=$TESTED
+          if [ "$FLOOR" != success ]; then
+            OUTCOME=failure
+            { echo; echo "**The floor check failed** (see the run's log): no floor was checked, so this PR stays open."; } >> "$RUNNER_TEMP/engine-update.md"
+          fi
+          git diff --name-only -- Directory.Build.rsp '*/meitou.json' '*/changes.json' > "$out/paths.txt"
           while read -r path; do mkdir -p "$out/files/$(dirname "$path")"; cp "$path" "$out/files/$path"; done < "$out/paths.txt"
           cp "$RUNNER_TEMP/engine.txt" "$RUNNER_TEMP/tag.txt" "$RUNNER_TEMP/engine-update.md" "$out/"
           echo "$OUTCOME" > "$out/outcome.txt"
-          if [ "$OUTCOME" != success ]; then
+          echo "outcome=$OUTCOME" >> "$GITHUB_OUTPUT"
+          if [ "$TESTED" != success ]; then
             { echo; echo "**The build or tests failed on the new engine.** Last lines:"; echo; echo '```'; tail -n 40 "$RUNNER_TEMP/test.log"; echo '```'; } >> "$out/engine-update.md"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -200,7 +219,7 @@ jobs:
         run: |
           update="$RUNNER_TEMP/update"
           while read -r path; do
-            case "$path" in Directory.Build.rsp|*/meitou.json) cp "$update/files/$path" "$path" ;; *) echo "unexpected path $path" >&2; exit 1 ;; esac
+            case "$path" in Directory.Build.rsp|*/meitou.json|*/changes.json) cp "$update/files/$path" "$path" ;; *) echo "unexpected path $path" >&2; exit 1 ;; esac
           done < "$update/paths.txt"
           engine=$(cat "$update/engine.txt")
           [[ "$engine" =~ ^[0-9a-f]{40}$ ]] || { echo "bad engine commit" >&2; exit 1; }
@@ -234,8 +253,8 @@ jobs:
             gh pr edit "$number" --title "$title" --body-file "$body"
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
-          # A new floor only reaches players with a release of the mod (docs/versioning.md)
-          if [ -s "$RUNNER_TEMP/update/paths.txt" ]; then
+          # A raised floor only reaches players with a release of the mod (docs/versioning.md)
+          if grep -q 'meitou.json$' "$RUNNER_TEMP/update/paths.txt"; then
             gh label create needs-release --color D93F0B --description "Merged changes only reach players with a release" --force
             gh pr edit "$number" --add-label needs-release
           fi
