@@ -465,19 +465,39 @@ function Get-DescriptionUpdate {
         Write-WatcherLog "$Label`: Steam didn't return the item's description (private or friends-only?); description left as it is"
         return $null
     }
-    # steamcmd would end the value at a double quote, and its handling of a backslash is unverified: leave such descriptions alone.
-    if ($Current.Contains('"') -or $Current.Contains('\')) {
-        Write-WatcherLog "$Label`: the description has a double quote or backslash, which steamcmd can't upload as written; add this line by hand: $line"
-        return $null
-    }
+    if (-not (Test-UploadableDescription -Text $Current -Label $Label -Fix "add this line by hand: $line")) { return $null }
 
     $updated = Set-MeitouVersionLine -Description $Current -Line $line
     if ($updated -ceq $Current) { return $null }
-    if ($updated.Length -gt $script:MaxDescriptionLength) {
-        Write-WatcherLog "$Label`: the description would pass Steam's $($script:MaxDescriptionLength) characters; add this line by hand: $line"
-        return $null
-    }
+    if (-not (Test-UploadableDescription -Text $updated -Label $Label -Fix "add this line by hand: $line")) { return $null }
     return $updated
+}
+
+# The repository's description with its MeitouClient line set (when the mod has a game version); nothing when steamcmd can't carry it.
+function Get-RepoDescriptionUpdate {
+    param([string]$GameVersion, [Parameter(Mandatory)][string]$Text, [string]$Label)
+
+    $description = $Text.Trim()
+    $line = Get-MeitouVersionLine -GameVersion $GameVersion
+    if ($line) { $description = Set-MeitouVersionLine -Description $description -Line $line }
+    if (-not (Test-UploadableDescription -Text $description -Label $Label -Fix 'fix the repository file')) { return $null }
+    return $description
+}
+
+# Whether steamcmd can upload a description as written, logging why not.
+function Test-UploadableDescription {
+    param([string]$Text, [string]$Label, [string]$Fix)
+
+    # steamcmd would end the value at a double quote, and its handling of a backslash is unverified.
+    if ($Text.Contains('"') -or $Text.Contains('\')) {
+        Write-WatcherLog "$Label`: the description has a double quote or backslash, which steamcmd can't upload as written; description left as it is ($Fix)"
+        return $false
+    }
+    if ($Text.Length -gt $script:MaxDescriptionLength) {
+        Write-WatcherLog "$Label`: the description passes Steam's $($script:MaxDescriptionLength) characters; description left as it is ($Fix)"
+        return $false
+    }
+    return $true
 }
 
 #endregion
@@ -677,6 +697,42 @@ function Invoke-GitHubJson {
     return Invoke-RestMethod -Uri "https://api.github.com/$Path" -Headers (Get-GitHubHeaders) -UseBasicParsing
 }
 
+# The item's Workshop description kept in the repository at a ref: docs/workshop/<item ID>.txt, else docs/workshop/description.txt (a
+# repository with one item); nothing when it has neither.
+function Get-RepoDescription {
+    param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref)
+
+    foreach ($name in @("$ItemId.txt", 'description.txt')) {
+        $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $Ref
+        if ($null -ne $file) { return $file }
+    }
+    return $null
+}
+
+# A text file's content at a ref, or nothing when GitHub has no such file.
+function Get-RepoFile {
+    param([string]$Repo, [string]$Path, [string]$Ref)
+
+    try {
+        $file = Invoke-GitHubJson -Path "repos/$Repo/contents/$($Path)?ref=$([uri]::EscapeDataString($Ref))"
+    }
+    catch {
+        if (Test-NotFoundError -ErrorRecord $_) { return $null }
+        throw
+    }
+    if (-not $file.PSObject.Properties['content']) { return $null }
+    $text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$($file.content)"))
+    return $text.TrimStart([char]0xFEFF)
+}
+
+function Test-NotFoundError {
+    param($ErrorRecord)
+
+    $response = $null
+    if ($ErrorRecord.Exception.PSObject.Properties['Response']) { $response = $ErrorRecord.Exception.Response }
+    return ($response -and [int]$response.StatusCode -eq 404)
+}
+
 function Save-ReleaseAsset {
     param([Parameter(Mandatory)]$Asset, [Parameter(Mandatory)][string]$OutFile)
 
@@ -776,7 +832,7 @@ function Publish-ReleaseToWorkshop {
 
     $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $WorkDir 'content')
     $note = Get-ChangeNote -Release $Release
-    $description = Get-ItemDescriptionUpdate -Item $Item -ContentFolder $content -Label $label
+    $description = Get-ItemDescriptionUpdate -Item $Item -Release $Release -ContentFolder $content -Label $label
     $vdf = New-WorkshopVdf -AppId $Item.appId -ItemId $Item.itemId -ContentFolder $content -ChangeNote $note -Description $description
     $vdfPath = Join-Path $WorkDir 'workshop.vdf'
     Set-Content -Path $vdfPath -Value $vdf -Encoding UTF8
@@ -791,10 +847,14 @@ function Publish-ReleaseToWorkshop {
 }
 
 # A Meitou mod's description with its MeitouClient line brought up to date, or nothing to leave the description as it is.
+# The description to upload: the repository's at the release's tag when it has one, else Steam's current one with its MeitouClient line
+# brought up to date; nothing leaves the description as it is.
 function Get-ItemDescriptionUpdate {
-    param($Item, [string]$ContentFolder, [string]$Label)
+    param($Item, $Release, [string]$ContentFolder, [string]$Label)
 
     $gameVersion = Get-MeitouGameVersion -ContentFolder $ContentFolder
+    $repoText = Get-RepoDescription -Repo $Item.repo -ItemId $Item.itemId -Ref $Release.tag_name
+    if ($repoText) { return (Get-RepoDescriptionUpdate -GameVersion $gameVersion -Text $repoText -Label $Label) }
     if (-not $gameVersion) { return $null }
 
     try {
