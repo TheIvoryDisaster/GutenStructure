@@ -12,8 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repo: [husbandry, ashenhand, squadarena, logisticscore, bathhouse, warorchestration, kenshiraces, wayofthefist, animalbehaviors,
-               storage, openarms, formations, workbars, containercolors, kenzzz, tin-fists-house-of-pancakes, meitoumodtemplate]
+        repo: [rivalrycore, apprenticeship]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
