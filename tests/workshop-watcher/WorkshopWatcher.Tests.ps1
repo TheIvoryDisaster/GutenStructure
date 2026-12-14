@@ -322,8 +322,10 @@ Describe 'MeitouClient line in the description' {
         $folder = Join-Path $TestDrive 'steam-mod'
         [void](New-Item -ItemType Directory -Path $folder -Force)
         Set-Content -Path (Join-Path $folder 'meitou.json') -Value '{ "gameVersion": ">=0.27.1" }'
+        Mock Get-RepoDescription { $null }
         $item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
-        Get-ItemDescriptionUpdate -Item $item -ContentFolder $folder -Label 'x' | Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`nText"
+        $release = [pscustomobject]@{ tag_name = 'mod-v1.0.0' }
+        Get-ItemDescriptionUpdate -Item $item -Release $release -ContentFolder $folder -Label 'x' | Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`nText"
     }
 
     It 'leaves the description alone when Steam has no details for the item' {
@@ -331,5 +333,51 @@ Describe 'MeitouClient line in the description' {
             [pscustomobject]@{ response = [pscustomobject]@{ publishedfiledetails = @([pscustomobject]@{ result = 9 }) } }
         }
         Get-WorkshopDescription -ItemId 5 | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'description kept in the repository' {
+    BeforeAll {
+        Mock Write-WatcherLog { }
+        $script:item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        $script:release = [pscustomobject]@{ tag_name = 'mod-v1.0.0' }
+    }
+
+    It 'uploads the repository description with the MeitouClient line, without asking Steam' {
+        Mock Get-RepoDescription { "[h1]Mod[/h1]`nText`n" }
+        Mock Get-WorkshopDescription { throw 'Steam was asked' }
+        $folder = Join-Path $TestDrive 'repo-mod'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        Set-Content -Path (Join-Path $folder 'meitou.json') -Value '{ "gameVersion": ">=0.27.1" }'
+        Get-ItemDescriptionUpdate -Item $script:item -Release $script:release -ContentFolder $folder -Label 'x' |
+            Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`n[h1]Mod[/h1]`nText"
+        Should -Invoke Get-RepoDescription -ParameterFilter { $Repo -eq 'o/r' -and $ItemId -eq 5 -and $Ref -eq 'mod-v1.0.0' }
+    }
+
+    It 'uploads the repository description as written for a mod without meitou.json' {
+        Mock Get-RepoDescription { 'Plain text' }
+        Get-ItemDescriptionUpdate -Item $script:item -Release $script:release -ContentFolder $TestDrive -Label 'x' | Should -BeExactly 'Plain text'
+    }
+
+    It 'leaves the description alone when the repository file has a double quote' {
+        Mock Get-RepoDescription { 'Say "hi"' }
+        Get-ItemDescriptionUpdate -Item $script:item -Release $script:release -ContentFolder $TestDrive -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'prefers the item''s own file to description.txt' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/5.txt') { 'own' } else { 'shared' } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'own'
+    }
+
+    It 'falls back to description.txt' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/description.txt') { 'shared' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'shared'
+    }
+
+    It 'decodes a file from GitHub''s contents API at the tag' {
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([char]0xFEFF + "Caf$([char]0xE9) text"))
+        Mock Invoke-GitHubJson { [pscustomobject]@{ content = $encoded.Insert(4, "`n") } }
+        Get-RepoFile -Repo 'o/r' -Path 'docs/workshop/description.txt' -Ref 'mod-v1.0.0' | Should -BeExactly "Caf$([char]0xE9) text"
+        Should -Invoke Invoke-GitHubJson -ParameterFilter { $Path -eq 'repos/o/r/contents/docs/workshop/description.txt?ref=mod-v1.0.0' }
     }
 }

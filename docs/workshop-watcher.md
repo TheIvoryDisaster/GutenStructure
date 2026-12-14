@@ -3,7 +3,7 @@
 Workshop Watcher runs on a mod author's own Windows PC. On a schedule the author picks, it checks GitHub for a new release of each watched mod, verifies the release ZIP's SHA-256 and updates the author's existing Steam Workshop item with Valve's steamcmd.
 
 - **Credentials stay on the PC.** steamcmd saves the author's Steam login after one interactive sign-in (password plus Steam Guard). The watcher never sees or stores the password, and nothing Steam-related goes into GitHub.
-- **Update only.** It updates an item ID from the author's own config. It never creates items and never changes an item's title, preview image or visibility. The description changes only in its MeitouClient line (step 5 of a run).
+- **Update only.** It updates an item ID from the author's own config. It never creates items and never changes an item's title, preview image or visibility. The description comes from the mod's repository when it keeps one, and otherwise changes only in its MeitouClient line (step 5 of a run).
 - **Release files are data.** It downloads, hash-checks and unpacks the ZIP; it never runs code from a repository or release.
 - Each author runs their own copy with their own Steam account. Never share a Steam login.
 
@@ -127,7 +127,11 @@ To write one: start from `* * * * *` (every minute), set the minute and then the
 2. For each watched mod, reads the repository's releases (up to 500) and takes the newest published one with an asset matching the mod's `-Asset` pattern (skipping drafts, and prereleases unless `-Prereleases`), so a repository releasing several mods can feed one item per mod. Nothing happens if it was already uploaded.
 3. Downloads the one asset matching the pattern, and checks its SHA-256 against GitHub's asset digest and the `.sha256` asset when present; the two must agree.
 4. Unpacks it into a temporary folder, refusing any path that would land outside it.
-5. Runs steamcmd with the saved login to update the item, using the release title and link as the change note. For a Meitou mod (a `meitou.json` at the ZIP's root), it also reads the item's description from Steam's public Web API and sets its first line starting `Requires MeitouClient` to the `gameVersion` floor (and cap, if any), for example `Requires MeitouClient 0.27.1 or newer.`, adding the line at the top when there is none. It leaves the description as it is, and says so in `watcher.log`, when Steam doesn't return it (private or friends-only items), when it has a double quote or backslash (steamcmd can't upload those as written) or when it would pass 8000 characters.
+5. Runs steamcmd with the saved login to update the item, using the release title and link as the change note. The description:
+   - From the repository when it has `docs/workshop/<item ID>.txt`, else `docs/workshop/description.txt` (a repository with one item), at the release's tag: Steam BBCode, no double quotes or backslashes, at most 8000 characters.
+   - Otherwise, for a Meitou mod, the item's current description read from Steam's public Web API (not for private or friends-only items).
+   - For a Meitou mod (a `meitou.json` at the ZIP's root), the first line starting `Requires MeitouClient` is set to the `gameVersion` floor (and cap, if any), for example `Requires MeitouClient 0.27.1 or newer.`, and added at the top when there is none. Leave that line out of a repository file.
+   - A description steamcmd can't carry (a double quote, a backslash, over 8000 characters) is left as it is on Steam, with a line in `watcher.log`.
 6. Records the release as uploaded and shows a Windows notification. A failed upload is retried on the next run.
 
 If Steam asks for a new sign-in, the run stops, the notification says so, and `login` fixes it. Settings, state and `watcher.log` live in `%LOCALAPPDATA%\WorkshopWatcher`.
