@@ -373,12 +373,15 @@ function ConvertTo-VdfString {
     return $flat.Replace('"', "'").Replace('\', '/')
 }
 
-# The change note: the release title (or its tag) and its link, on one line.
+# The change note, on one line: the release title (or its tag), the Meitou versions it runs on (a Meitou mod), its link.
 function Get-ChangeNote {
-    param($Release)
+    param($Release, [string]$GameVersion)
 
     $title = "$($Release.name)".Trim()
     if (-not $title) { $title = $Release.tag_name }
+
+    $range = Get-MeitouVersionRange -GameVersion $GameVersion
+    if ($range) { $title += " for Meitou $range" }
     return "$title $($Release.html_url)"
 }
 
@@ -424,14 +427,24 @@ function Get-MeitouGameVersion {
     return "$($manifest.gameVersion)"
 }
 
+# The Meitou versions a game version range admits, as text: its floor "or newer" and, when the range has one, "below" its cap; nothing
+# for a range without a floor.
+function Get-MeitouVersionRange {
+    param([string]$GameVersion)
+
+    if ($GameVersion -notmatch '>=\s*v?(\d+(\.\d+)*)') { return $null }
+    $range = "$($Matches[1]) or newer"
+    if ($GameVersion -match '(^|\s)<\s*v?(\d+(\.\d+)*)') { $range += ", below $($Matches[2])" }
+    return $range
+}
+
 # The description's line naming the oldest MeitouClient the mod runs on (the range's floor) and, when the range has one, its cap.
 function Get-MeitouVersionLine {
     param([string]$GameVersion)
 
-    if ($GameVersion -notmatch '>=\s*v?(\d+(\.\d+)*)') { return $null }
-    $line = "Requires MeitouClient $($Matches[1]) or newer"
-    if ($GameVersion -match '(^|\s)<\s*v?(\d+(\.\d+)*)') { $line += ", below $($Matches[2])" }
-    return "$line."
+    $range = Get-MeitouVersionRange -GameVersion $GameVersion
+    if (-not $range) { return $null }
+    return "Requires MeitouClient $range."
 }
 
 # The description with its MeitouClient line replaced, or the line added at the top when it has none.
@@ -845,7 +858,7 @@ function Publish-ReleaseToWorkshop {
     if ($actual -ne $expected) { throw "$($asset.name) SHA-256 is $actual, expected $expected." }
 
     $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $WorkDir 'content')
-    $note = Get-ChangeNote -Release $Release
+    $note = Get-ChangeNote -Release $Release -GameVersion (Get-MeitouGameVersion -ContentFolder $content)
     $description = Get-ItemDescriptionUpdate -Item $Item -Release $Release -ContentFolder $content -Label $label
     $vdf = New-WorkshopVdf -AppId $Item.appId -ItemId $Item.itemId -ContentFolder $content -ChangeNote $note -Description $description
     $vdfPath = Join-Path $WorkDir 'workshop.vdf'
