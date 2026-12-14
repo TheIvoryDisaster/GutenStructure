@@ -1,9 +1,9 @@
 # Reusable: moves the caller's meitou.lock.json to the newest published framework releases and proposes it as a PR (docs/framework-update.md).
 #
 # - check (read-only token, no persisted credentials): runs scripts/framework_update.py from GutenStructure at tools-ref (or, without it, from
-#   the caller's build/gutenstructure submodule), moves the engine submodule to the releases' engine commit (and the floor with it,
-#   scripts/engine_update.py --engine), then builds and tests the caller with the new lock (strict engine
-#   check). Uploads the changed files and the result. Nothing is written to the repository here.
+#   the caller's build/gutenstructure submodule), moves the engine submodule to the releases' engine commit, then builds and tests the
+#   caller with the new lock (strict engine check). Each gameVersion floor stays unless scripts/floor_fit.py finds it below a locked
+#   framework's floor or (RefCheck) its release lacks something the mod calls. Uploads the changed files and the result. Nothing is written to the repository here.
 # - propose (contents, pull-requests and actions: write on the caller's own GITHUB_TOKEN; runs nothing from the caller): commits those files
 #   to framework-update/<channel>, opens or updates the PR into the base branch, dispatches the caller's CI on it (a PR opened with
 #   GITHUB_TOKEN triggers no workflows), waits for it and merges when it is green and the base branch's rules allow. A failing PR stays open
@@ -75,7 +75,7 @@ jobs:
       contents: read
     outputs:
       changed: ${{ steps.lock.outputs.changed }}
-      tested: ${{ steps.test.outcome }}
+      tested: ${{ steps.collect.outputs.outcome }}
     steps:
       - name: Validate inputs
         env:
@@ -126,7 +126,7 @@ jobs:
           git -C engine fetch --depth 1 origin "$engine"
           git -C engine checkout --detach "$engine"
           echo "$engine" > "$RUNNER_TEMP/engine.txt"
-          # The floor (Directory.Build.rsp and each gameVersion) follows the engine to its Meitou tag (docs/engine-update.md).
+          # The floor stays (docs/versioning.md); Directory.Build.rsp turns off the engine's API check, which refuses a floor stamp below it.
           floor="$(dirname "$script")/engine_update.py"
           if [ -f "$floor" ]; then
             python3 -I "$floor" --engine "$engine" --summary "$RUNNER_TEMP/floor.md"
@@ -147,18 +147,45 @@ jobs:
         run: |
           set -o pipefail
           dotnet test "$TEST_PROJECT" --configuration Release 2>&1 | tee "$RUNNER_TEMP/test.log"
+      # The floor stays unless a locked framework or the floor's release needs a higher one (docs/versioning.md, "gameVersion").
+      - name: Check each floor against its release
+        id: floor
+        if: steps.lock.outputs.changed == 'true'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TOOLS_REF: ${{ inputs.tools-ref }}
+          MeitouFrameworksStrict: 'true'
+        run: |
+          tools=build/gutenstructure
+          [ -z "$TOOLS_REF" ] || tools=_gutenstructure
+          if [ ! -f "$tools/scripts/floor_fit.py" ]; then
+            echo "$tools has no scripts/floor_fit.py: the floor is not checked" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          dotnet build "$tools/tools/refcheck/RefCheck.csproj" -c Release -o "$RUNNER_TEMP/refcheck" -v q -nologo
+          python3 -I "$tools/scripts/floor_fit.py" --refcheck "$RUNNER_TEMP/refcheck/RefCheck.dll" --out "$RUNNER_TEMP/floor" \
+            --cache "$RUNNER_TEMP/engines" --engine "$(cat "$RUNNER_TEMP/engine.txt")" --summary "$RUNNER_TEMP/framework-update.md"
       - name: Collect the changed files
+        id: collect
         if: steps.lock.outputs.changed == 'true'
         env:
-          OUTCOME: ${{ steps.test.outcome }}
+          TESTED: ${{ steps.test.outcome }}
+          FLOOR: ${{ steps.floor.outcome }}
         run: |
           out="$RUNNER_TEMP/update"
           mkdir -p "$out/files"
-          git diff --name-only -- meitou.lock.json Directory.Build.rsp '*/meitou.json' > "$out/paths.txt"
+          OUTCOME=$TESTED
+          if [ "$FLOOR" != success ]; then
+            OUTCOME=failure
+            { echo; echo "**The floor check failed** (see the run's log): no floor was checked, so this PR stays open."; } >> "$RUNNER_TEMP/framework-update.md"
+          fi
+          git diff --name-only -- meitou.lock.json Directory.Build.rsp '*/meitou.json' '*/changes.json' > "$out/paths.txt"
           while read -r path; do mkdir -p "$out/files/$(dirname "$path")"; cp "$path" "$out/files/$path"; done < "$out/paths.txt"
           cp "$RUNNER_TEMP/engine.txt" "$RUNNER_TEMP/framework-update.md" "$out/"
           echo "$OUTCOME" > "$out/outcome.txt"
-          if [ "$OUTCOME" != success ]; then
+          echo "outcome=$OUTCOME" >> "$GITHUB_OUTPUT"
+          if [ "$TESTED" != success ]; then
             { echo; echo "**The build or tests failed with the new lock.** Last lines:"; echo; echo '```'; tail -n 40 "$RUNNER_TEMP/test.log"; echo '```'; } >> "$out/framework-update.md"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -212,7 +239,7 @@ jobs:
         run: |
           update="$RUNNER_TEMP/update"
           while read -r path; do
-            case "$path" in meitou.lock.json|Directory.Build.rsp|*/meitou.json) cp "$update/files/$path" "$path" ;; *) echo "unexpected path $path" >&2; exit 1 ;; esac
+            case "$path" in meitou.lock.json|Directory.Build.rsp|*/meitou.json|*/changes.json) cp "$update/files/$path" "$path" ;; *) echo "unexpected path $path" >&2; exit 1 ;; esac
           done < "$update/paths.txt"
           engine=$(cat "$update/engine.txt")
           [[ "$engine" =~ ^[0-9a-f]{40}$ ]] || { echo "bad engine commit" >&2; exit 1; }

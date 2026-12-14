@@ -60,7 +60,8 @@ the PR (workflow token) gets no `pull_request` CI: the workflow dispatches CI it
    version (`<0.7.0` to `<0.8.0` for 0.7.x; `<2.0.0` to `<3.0.0` for 2.x). The PR is then labelled `needs-release`: players' installed
    copies keep the old range until the mod is released, so a widened mod whose version is already released moves to the next patch
    ([versioning](versioning.md), "Automatic patch bumps").
-4. Moves `engine` to that commit, builds and tests `test-project` with the strict engine check.
+4. Moves `engine` to that commit, builds and tests `test-project` with the strict engine check, then runs the
+   [floor check](engine-update.md#floor-check): each floor stays unless a locked framework's floor or RefCheck needs a higher one.
 5. Commits the lock, the widened manifests and the engine pointer to `framework-update/<channel>`, opens or updates one PR into `base`,
    dispatches CI on it and waits.
 6. Merges it (`merge`, default on) when the run's tests and the CI's Development readiness pass. Without the bot App (Secrets above)

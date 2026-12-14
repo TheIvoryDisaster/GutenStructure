@@ -40,8 +40,13 @@ The release itself (promotion to `main` and `release`, the tag) still needs a su
 
 ## `gameVersion`
 
-- **Floor**: the oldest Meitou release the mod is built and stamped for (a nightly counts as the release it leads to). Keep `Directory.Build.rsp` (`-p:AssemblyVersion=<floor>.0`) and
-  the floor equal.
+- **Floor**: the oldest Meitou release the mod supports (a nightly counts as the release it leads to). `Directory.Build.rsp`
+  (`-p:AssemblyVersion=<floor>.0`) stamps the engine references at the lowest floor in the repository, so an older game still binds them,
+  and carries `-p:ApiCompatValidateAssemblies=false`: the engine's own API check refuses an engine stamped below its baseline release.
+- The floor **stays** when the engine pin moves. It rises only when the floor's release lacks something the mod calls: RefCheck finds it
+  ([floor check](engine-update.md#floor-check)), or the mod starts using an engine member a newer Meitou added (raise it in that PR, to
+  the oldest release that has the member; the [Meitou compatibility watch](meitou-compat.md) fails on a floor that lacks one). A mod
+  that locks frameworks also needs each framework's floor.
 - **Cap**: only below a release where a break is **known** (RefCheck or a test found it), e.g. `<0.22.2` once 0.22.2 removed a member the
   mod calls. Never cap below an untested release ahead of time.
 - When a full release is outside a cap and nothing broke, lift the cap to just above that release in a patch release. The
@@ -50,9 +55,9 @@ The release itself (promotion to `main` and `release`, the tag) still needs a su
 ## Engine pin
 
 - A repository without frameworks pins the `engine` submodule to the newest upstream Meitou tag, nightly or full release.
-  [Engine update](engine-update.md) moves it, `Directory.Build.rsp` and the floors there within hours of each upstream build.
-- A repository with a [framework lock](framework-lock.md) uses the locked frameworks' engine commit; framework-update moves both together,
-  and the floor with them.
+  [Engine update](engine-update.md) moves it there within hours of each upstream build; the floors stay unless the floor check raises one.
+- A repository with a [framework lock](framework-lock.md) uses the locked frameworks' engine commit; framework-update moves it, with the
+  same floor check.
 
 ## A breaking change: what the agent does
 

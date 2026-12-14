@@ -253,3 +253,131 @@ Describe 'GitHub token' {
         (Get-GitHubHeaders).ContainsKey('Authorization') | Should -BeFalse
     }
 }
+
+Describe 'MeitouClient line in the description' {
+    BeforeAll {
+        Mock Write-WatcherLog { }
+    }
+
+    It 'names the floor of the game version range' {
+        Get-MeitouVersionLine -GameVersion '>=0.27.1' | Should -Be 'Requires MeitouClient 0.27.1 or newer.'
+    }
+
+    It 'names the cap when the range has one' {
+        Get-MeitouVersionLine -GameVersion '>=0.27.1 <0.28.0' | Should -Be 'Requires MeitouClient 0.27.1 or newer, below 0.28.0.'
+    }
+
+    It 'gives no line for a range without a floor' {
+        Get-MeitouVersionLine -GameVersion '*' | Should -BeNullOrEmpty
+    }
+
+    It 'adds the line at the top of a description without one' {
+        Set-MeitouVersionLine -Description "[b]My mod[/b]`nDoes things." -Line 'Requires MeitouClient 0.27.1 or newer.' |
+            Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`n[b]My mod[/b]`nDoes things."
+    }
+
+    It 'replaces an older line in place and keeps the rest' {
+        $old = "Intro`r`nRequires MeitouClient 0.26.0 or newer.`r`nMore text`r`nRequires MeitouClient written later by hand"
+        Set-MeitouVersionLine -Description $old -Line 'Requires MeitouClient 0.27.1 or newer.' |
+            Should -BeExactly "Intro`r`nRequires MeitouClient 0.27.1 or newer.`r`nMore text`r`nRequires MeitouClient written later by hand"
+    }
+
+    It 'uploads no description when the line is already current' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current "Requires MeitouClient 0.27.1 or newer.`n`nText" -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'leaves the description alone when Steam does not return it' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current $null -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'leaves a description with a double quote or backslash alone, as steamcmd cannot upload it as written' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current 'Say "hi"' -Label 'x' | Should -BeNullOrEmpty
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current 'C:\Mods' -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'leaves a description alone when the line would pass Steam''s length limit' {
+        Get-DescriptionUpdate -GameVersion '>=0.27.1' -Current ('a' * 7990) -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'reads the game version from the meitou.json at the content root' {
+        $folder = Join-Path $TestDrive 'meitou-mod'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        Set-Content -Path (Join-Path $folder 'meitou.json') -Value '{ "id": "x", "gameVersion": ">=0.27.1" }'
+        Get-MeitouGameVersion -ContentFolder $folder | Should -Be '>=0.27.1'
+    }
+
+    It 'reads no game version for a mod without meitou.json' {
+        Get-MeitouGameVersion -ContentFolder $TestDrive | Should -BeNullOrEmpty
+    }
+
+    It 'puts the description in the VDF with its line breaks' {
+        $vdf = New-WorkshopVdf -AppId 233860 -ItemId 1 -ContentFolder 'C:\Mod' -ChangeNote 'x' -Description "Requires MeitouClient 0.27.1 or newer.`r`n`r`nText"
+        $vdf | Should -Match ([regex]::Escape("`"description`"`t`t`"Requires MeitouClient 0.27.1 or newer.`n`nText`""))
+    }
+
+    It 'reads the description from Steam and uploads it with the line' {
+        Mock Invoke-RestMethod {
+            [pscustomobject]@{ response = [pscustomobject]@{ publishedfiledetails = @([pscustomobject]@{ result = 1; description = 'Text' }) } }
+        }
+        $folder = Join-Path $TestDrive 'steam-mod'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        Set-Content -Path (Join-Path $folder 'meitou.json') -Value '{ "gameVersion": ">=0.27.1" }'
+        Mock Get-RepoDescription { $null }
+        $item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        $release = [pscustomobject]@{ tag_name = 'mod-v1.0.0' }
+        Get-ItemDescriptionUpdate -Item $item -Release $release -ContentFolder $folder -Label 'x' | Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`nText"
+    }
+
+    It 'leaves the description alone when Steam has no details for the item' {
+        Mock Invoke-RestMethod {
+            [pscustomobject]@{ response = [pscustomobject]@{ publishedfiledetails = @([pscustomobject]@{ result = 9 }) } }
+        }
+        Get-WorkshopDescription -ItemId 5 | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'description kept in the repository' {
+    BeforeAll {
+        Mock Write-WatcherLog { }
+        $script:item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        $script:release = [pscustomobject]@{ tag_name = 'mod-v1.0.0' }
+    }
+
+    It 'uploads the repository description with the MeitouClient line, without asking Steam' {
+        Mock Get-RepoDescription { "[h1]Mod[/h1]`nText`n" }
+        Mock Get-WorkshopDescription { throw 'Steam was asked' }
+        $folder = Join-Path $TestDrive 'repo-mod'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        Set-Content -Path (Join-Path $folder 'meitou.json') -Value '{ "gameVersion": ">=0.27.1" }'
+        Get-ItemDescriptionUpdate -Item $script:item -Release $script:release -ContentFolder $folder -Label 'x' |
+            Should -BeExactly "Requires MeitouClient 0.27.1 or newer.`n`n[h1]Mod[/h1]`nText"
+        Should -Invoke Get-RepoDescription -ParameterFilter { $Repo -eq 'o/r' -and $ItemId -eq 5 -and $Ref -eq 'mod-v1.0.0' }
+    }
+
+    It 'uploads the repository description as written for a mod without meitou.json' {
+        Mock Get-RepoDescription { 'Plain text' }
+        Get-ItemDescriptionUpdate -Item $script:item -Release $script:release -ContentFolder $TestDrive -Label 'x' | Should -BeExactly 'Plain text'
+    }
+
+    It 'leaves the description alone when the repository file has a double quote' {
+        Mock Get-RepoDescription { 'Say "hi"' }
+        Get-ItemDescriptionUpdate -Item $script:item -Release $script:release -ContentFolder $TestDrive -Label 'x' | Should -BeNullOrEmpty
+    }
+
+    It 'prefers the item''s own file to description.txt' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/5.txt') { 'own' } else { 'shared' } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'own'
+    }
+
+    It 'falls back to description.txt' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/description.txt') { 'shared' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'shared'
+    }
+
+    It 'decodes a file from GitHub''s contents API at the tag' {
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([char]0xFEFF + "Caf$([char]0xE9) text"))
+        Mock Invoke-GitHubJson { [pscustomobject]@{ content = $encoded.Insert(4, "`n") } }
+        Get-RepoFile -Repo 'o/r' -Path 'docs/workshop/description.txt' -Ref 'mod-v1.0.0' | Should -BeExactly "Caf$([char]0xE9) text"
+        Should -Invoke Invoke-GitHubJson -ParameterFilter { $Path -eq 'repos/o/r/contents/docs/workshop/description.txt?ref=mod-v1.0.0' }
+    }
+}

@@ -49,24 +49,32 @@ Inputs: `base` (default `beta`), `ci-workflow` (default `ci.yml`, must accept `w
   changed) or a full release, whichever is newer in SemVer.
 - Does nothing when the engine is already on it, or when `meitou.lock.json` locks frameworks: that repository follows its frameworks' engine,
   and [framework-update](framework-update.md) moves it once the framework has moved.
-- Otherwise moves together ([versioning](versioning.md), "`gameVersion`"):
-  - the `engine` submodule to the tag's commit;
-  - `Directory.Build.rsp` to `-p:AssemblyVersion=<X.Y.Z>.0`, where `X.Y.Z` is the tag's release (a nightly counts as the release it leads
-    to, as the game does);
-  - each mod's `gameVersion` floor to `>=X.Y.Z`, dropping a cap at or below it;
-  - a mod version already released to the next patch (`scripts/release_bump.py`), with a "Works with Meitou X.Y.Z and newer" entry at
-    the top of the mod's `changes.json` when it keeps one (`<Folder>/changes.json`: its What's new list, newest first, each entry
-    `{"version": "...", "lines": ["..."]}`). With `bump-only` (a repository of several packages, e.g. KenshiRaces' core and its race
-    packs) only the named folders move; every other package gets the new floor but keeps its version, so it releases nothing until its
-    own next change, which ships with the floor. Its published zip stays the one built for its older floor, which newer Meitou still loads.
-- Builds and tests on the new engine, commits to `engine-update/upstream`, opens `Meitou: Move engine to <tag>` labelled `needs-release`,
-  waits for the caller's CI and merges when its Development readiness passes (with the bot App; see Secrets above).
+- Otherwise moves the `engine` submodule to the tag's commit and adds `-p:ApiCompatValidateAssemblies=false` to `Directory.Build.rsp`
+  when it lacks it. The floors stay ([versioning](versioning.md), "`gameVersion`").
+- Builds and tests on the new engine, runs the floor check below, commits to `engine-update/upstream`, opens `Meitou: Move engine to
+  <tag>` (labelled `needs-release` when a floor rose), waits for the caller's CI and merges when its Development readiness passes (with the
+  bot App; see Secrets above).
 - A red PR stays open: the new Meitou broke something. Port it in that PR (skill `meitou-engine-release`).
 
-framework-update also moves the floor after it moves the engine to a lock's commit, when that commit carries a Meitou tag
-(`scripts/engine_update.py --engine`).
+## Floor check
+
+`scripts/floor_fit.py` builds each mod with a `gameVersion` floor and runs RefCheck on its assemblies against the Meitou releases from the
+floor up to the pinned tag: every full release in that span, then the pinned tag when it is a nightly.
+
+- The oldest of them has every engine member the mod calls: the floor stays.
+- Otherwise the floor rises to the oldest one that has them (a cap at or below it goes), a version already released moves to the next
+  patch (`scripts/release_bump.py`) with a "Works with Meitou X.Y.Z and newer" entry at the top of the mod's `changes.json` when it keeps
+  one (`<Folder>/changes.json`: its What's new list, newest first, each entry `{"version": "...", "lines": ["..."]}`). With `bump-only` (a
+  repository of several packages, e.g. KenshiRaces' core and its race packs) only the named folders' versions move; every other package
+  gets its raised floor but keeps its version, so it releases nothing until its own next change.
+- A mod that locks frameworks also needs each framework's own floor (framework-update).
+- `Directory.Build.rsp`'s stamp follows the lowest floor in the repository.
+- A failed check (a release that can't be downloaded) keeps the PR open with a note.
+
+framework-update runs the same floor check after it moves the engine to a lock's commit.
 
 ## What it costs players
 
-A floor on a nightly admits only that nightly and later. Players on the newest full release can't load a mod released from it until the
-next full release ships; the [Meitou compatibility watch](meitou-compat.md) warns about it.
+Nothing, unless the floor check raises a floor: an engine move alone keeps every Meitou the mod supported. A floor raised to a nightly's
+release admits only that nightly and later; players on the newest full release can't load a mod released from it until the next full
+release ships, and the [Meitou compatibility watch](meitou-compat.md) warns about it.
