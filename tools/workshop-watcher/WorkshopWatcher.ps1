@@ -926,7 +926,7 @@ function Invoke-WatchRun {
     try {
         $state = Get-WatcherState
         $items = @(Select-RunItems -Items $config.items -ItemId $OnlyItemId)
-        if ($OnlyItemId -and $items.Count -eq 0) { throw "Item $OnlyItemId is not watched. Run: WorkshopWatcher.ps1 list" }
+        if ($OnlyItemId -and $items.Count -eq 0) { throw "Item $OnlyItemId is not watched. Run: WorkshopWatcher.ps1 status" }
         foreach ($item in $items) {
             try {
                 Publish-WatchedItem -Config $config -Item $item -State $state -Preview $Preview -Force $Force
