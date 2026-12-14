@@ -6,7 +6,8 @@ Uploads new GitHub releases of your mods to the Steam Workshop from your own PC,
 Workshop Watcher checks the GitHub repositories you list for a new release, verifies the release ZIP's SHA-256,
 and updates your existing Steam Workshop item with steamcmd. It uses your own Steam login, which steamcmd saves
 after one interactive sign-in; the watcher never sees or stores your Steam password. It never creates Workshop
-items and never changes an item's title, description or visibility.
+items and never changes an item's title or visibility. The description comes from the mod's repository when it keeps
+one (docs/workshop), and otherwise changes only in its MeitouClient line.
 
 Run "WorkshopWatcher.ps1 help" for every command and schedule option, with cron examples.
 
@@ -697,12 +698,12 @@ function Invoke-GitHubJson {
     return Invoke-RestMethod -Uri "https://api.github.com/$Path" -Headers (Get-GitHubHeaders) -UseBasicParsing
 }
 
-# The item's Workshop description kept in the repository at a ref: docs/workshop/<item ID>.txt, else docs/workshop/description.txt (a
-# repository with one item); nothing when it has neither.
+# The item's Workshop description kept in the repository at a ref: docs/workshop/<item ID>.txt or .bbcode, else description.txt or
+# .bbcode (a repository with one item); nothing when it has none.
 function Get-RepoDescription {
     param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref)
 
-    foreach ($name in @("$ItemId.txt", 'description.txt')) {
+    foreach ($name in @("$ItemId.txt", "$ItemId.bbcode", 'description.txt', 'description.bbcode')) {
         $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $Ref
         if ($null -ne $file) { return $file }
     }

@@ -374,6 +374,21 @@ Describe 'description kept in the repository' {
         Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'shared'
     }
 
+    It 'reads a .bbcode file like a .txt one' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/description.bbcode') { 'bbcode' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'bbcode'
+    }
+
+    It 'prefers the item''s own .bbcode file to description.txt' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/5.bbcode') { 'own' } elseif ($Path -eq 'docs/workshop/description.txt') { 'shared' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'own'
+    }
+
+    It 'prefers .txt to .bbcode for the same name' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/description.txt') { 'txt' } elseif ($Path -eq 'docs/workshop/description.bbcode') { 'bbcode' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'txt'
+    }
+
     It 'decodes a file from GitHub''s contents API at the tag' {
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([char]0xFEFF + "Caf$([char]0xE9) text"))
         Mock Invoke-GitHubJson { [pscustomobject]@{ content = $encoded.Insert(4, "`n") } }
