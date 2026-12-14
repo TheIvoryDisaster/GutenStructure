@@ -127,7 +127,7 @@ To write one: start from `* * * * *` (every minute), set the minute and then the
 2. For each watched mod, reads the repository's releases (up to 500) and takes the newest published one with an asset matching the mod's `-Asset` pattern (skipping drafts, and prereleases unless `-Prereleases`), so a repository releasing several mods can feed one item per mod. Nothing happens if it was already uploaded.
 3. Downloads the one asset matching the pattern, and checks its SHA-256 against GitHub's asset digest and the `.sha256` asset when present; the two must agree.
 4. Unpacks it into a temporary folder, refusing any path that would land outside it.
-5. Runs steamcmd with the saved login to update the item, using the release title and link as the change note. The description:
+5. Runs steamcmd with the saved login to update the item. The change note is the release title, then for a Meitou mod the versions its `gameVersion` admits, then the link: `Husbandry 0.11.33 for Meitou 0.24.0 or newer https://github.com/...`. The description:
    - From the repository when it has `docs/workshop/<item ID>.txt` (or `.bbcode`), else `docs/workshop/description.txt` (or `.bbcode`; a repository with one item), at the release's tag: Steam BBCode, no double quotes or backslashes, at most 8000 characters.
    - Otherwise, for a Meitou mod, the item's current description read from Steam's public Web API (not for private or friends-only items).
    - For a Meitou mod (a `meitou.json` at the ZIP's root), the first line starting `Requires MeitouClient` is set to the `gameVersion` floor (and cap, if any), for example `Requires MeitouClient 0.27.1 or newer.`, and added at the top when there is none. Leave that line out of a repository file.

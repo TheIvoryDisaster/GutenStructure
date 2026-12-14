@@ -197,6 +197,21 @@ Describe 'package staging' {
         Get-ChangeNote -Release $release | Should -Be 'bathhouse-v0.1.76 https://x/y'
     }
 
+    It 'names the Meitou versions a Meitou mod runs on' {
+        $release = [pscustomobject]@{ name = 'Husbandry 0.11.33'; tag_name = 'husbandry-v0.11.33'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release -GameVersion '>=0.24.0' | Should -Be 'Husbandry 0.11.33 for Meitou 0.24.0 or newer https://x/y'
+    }
+
+    It 'names the cap in the change note when the range has one' {
+        $release = [pscustomobject]@{ name = 'Mod 1.0.0'; tag_name = 'mod-v1.0.0'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release -GameVersion '>=0.24.0 <0.28.0' | Should -Be 'Mod 1.0.0 for Meitou 0.24.0 or newer, below 0.28.0 https://x/y'
+    }
+
+    It 'leaves the Meitou versions out of a range without a floor' {
+        $release = [pscustomobject]@{ name = 'Mod 1.0.0'; tag_name = 'mod-v1.0.0'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release -GameVersion '*' | Should -Be 'Mod 1.0.0 https://x/y'
+    }
+
     It 'refuses item ID 0, which would create a new item' {
         { New-WorkshopVdf -AppId 294100 -ItemId 0 -ContentFolder 'C:\Mod' -ChangeNote 'x' } | Should -Throw
     }
