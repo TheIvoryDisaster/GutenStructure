@@ -2,12 +2,24 @@ name: Package validation
 on:
   workflow_call:
     inputs:
+      framework-repository:
+        description: owner/name of a private framework to build from source (its default branch); needs framework-project and framework-token.
+        type: string
+        default: ''
+      framework-project:
+        description: The framework's .csproj, from its repository root.
+        type: string
+        default: ''
       mod-folder:
         type: string
         required: true
       empty-data-mod:
         type: boolean
         default: false
+    secrets:
+      framework-token:
+        description: Token with Contents read-only on framework-repository. Only its checkout step receives it.
+        required: false
 permissions:
   contents: read
 jobs:
@@ -19,6 +31,25 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      # A framework in a private repository, built from source instead of a locked release (docs/framework-lock.md "Private framework").
+      - name: Check out the private framework
+        if: inputs.framework-repository != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.framework-repository }}
+          token: ${{ secrets.framework-token }}
+          path: _framework
+          submodules: recursive
+          persist-credentials: false
+      - name: Build against the private framework
+        if: inputs.framework-repository != ''
+        shell: bash
+        env:
+          FRAMEWORK_PROJECT: ${{ inputs.framework-project }}
+        run: |
+          [[ "$FRAMEWORK_PROJECT" =~ ^[A-Za-z0-9_./-]+\.csproj$ && "$FRAMEWORK_PROJECT" != *..* ]] || { echo "invalid framework-project" >&2; exit 1; }
+          [ -f "_framework/$FRAMEWORK_PROJECT" ] || { echo "framework-project not found: $FRAMEWORK_PROJECT" >&2; exit 1; }
+          echo "MeitouFrameworkSources=$GITHUB_WORKSPACE/_framework/$FRAMEWORK_PROJECT" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: 11.0.x
