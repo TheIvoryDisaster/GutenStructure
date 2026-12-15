@@ -447,3 +447,27 @@ Describe 'description from the default branch and forced runs' {
         Should -Invoke Publish-ReleaseToWorkshop -Times 1 -Exactly
     }
 }
+
+Describe 'description named by the mod folder' {
+    It 'reads docs/workshop/<mod folder> for a repository releasing several mods' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/KenshiRacesLeoma.txt') { 'leoma' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' -ModFolder 'KenshiRacesLeoma' | Should -Be 'leoma'
+    }
+
+    It 'prefers the item ID to the mod folder, and the mod folder to description' {
+        Mock Get-RepoFile { switch ($Path) { 'docs/workshop/5.bbcode' { 'id' } 'docs/workshop/Mod.txt' { 'folder' } 'docs/workshop/description.txt' { 'shared' } default { $null } } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' -ModFolder 'Mod' | Should -Be 'id'
+        Mock Get-RepoFile { switch ($Path) { 'docs/workshop/Mod.txt' { 'folder' } 'docs/workshop/description.txt' { 'shared' } default { $null } } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' -ModFolder 'Mod' | Should -Be 'folder'
+    }
+
+    It 'passes the unpacked folder''s name as the mod folder' {
+        Mock Get-RepoDescription { 'text' }
+        $folder = Join-Path $TestDrive 'KenshiRacesLeoma'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        $item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        $release = [pscustomobject]@{ tag_name = 'kenshi-races-leoma-v1.0.0' }
+        Get-ItemDescriptionUpdate -Item $item -Release $release -ContentFolder $folder -Label 'x' | Should -Be 'text'
+        Should -Invoke Get-RepoDescription -ParameterFilter { $ModFolder -eq 'KenshiRacesLeoma' }
+    }
+}
