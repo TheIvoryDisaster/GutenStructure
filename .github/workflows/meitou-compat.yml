@@ -13,6 +13,14 @@ name: Meitou compatibility
 on:
   workflow_call:
     inputs:
+      framework-repository:
+        description: owner/name of a private framework to build from source (its default branch); needs framework-project and framework-token.
+        type: string
+        default: ''
+      framework-project:
+        description: The framework's .csproj, from its repository root.
+        type: string
+        default: ''
       base:
         description: Branch checked, and the cap-lift PR's base.
         type: string
@@ -41,6 +49,9 @@ on:
         description: How many problems need a person (0 when clean).
         value: ${{ jobs.check.outputs.issues }}
     secrets:
+      framework-token:
+        description: Token with Contents read-only on framework-repository. Only its checkout step receives it.
+        required: false
       app-id:
         description: The org bot GitHub App's ID. With app-key, PRs are opened with its token, so they get the caller's pull_request CI.
         required: false
@@ -77,6 +88,27 @@ jobs:
           ref: ${{ inputs.base }}
           submodules: recursive
           persist-credentials: false
+      # A framework in a private repository, built from source instead of a locked release (docs/framework-lock.md "Private framework").
+      - name: Check out the private framework
+        if: inputs.framework-repository != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.framework-repository }}
+          token: ${{ secrets.framework-token }}
+          path: _framework
+          submodules: recursive
+          persist-credentials: false
+      - name: Build against the private framework
+        if: inputs.framework-repository != ''
+        shell: bash
+        env:
+          FRAMEWORK_PROJECT: ${{ inputs.framework-project }}
+        run: |
+          [[ "$FRAMEWORK_PROJECT" =~ ^[A-Za-z0-9_./-]+\.csproj$ && "$FRAMEWORK_PROJECT" != *..* ]] || { echo "invalid framework-project" >&2; exit 1; }
+          [ -f "_framework/$FRAMEWORK_PROJECT" ] || { echo "framework-project not found: $FRAMEWORK_PROJECT" >&2; exit 1; }
+          echo "MeitouFrameworkSources=$GITHUB_WORKSPACE/_framework/$FRAMEWORK_PROJECT" >> "$GITHUB_ENV"
+          # One engine in the build: without this the framework builds and loads its own submodule.
+          echo "MeitouEngineDir=$GITHUB_WORKSPACE/engine/" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TheIvoryDisaster/GutenStructure

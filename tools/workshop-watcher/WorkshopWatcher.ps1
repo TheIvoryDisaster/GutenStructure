@@ -712,13 +712,18 @@ function Invoke-GitHubJson {
     return Invoke-RestMethod -Uri "https://api.github.com/$Path" -Headers (Get-GitHubHeaders) -UseBasicParsing
 }
 
-# The item's Workshop description kept in the repository: docs/workshop/<item ID>.txt or .bbcode, else description.txt or .bbcode (a
-# repository with one item), at the release's tag, else on the default branch (a release made before the file); nothing when there is none.
+# The item's Workshop description kept in the repository: docs/workshop/<item ID>, else <mod folder> (the ZIP's top folder, for a
+# repository releasing several mods), else description (a repository with one item), each .txt or .bbcode, at the release's tag, else on
+# the default branch (a release made before the file); nothing when there is none.
 function Get-RepoDescription {
-    param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref)
+    param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref, [string]$ModFolder)
 
+    $stems = @("$ItemId")
+    if ($ModFolder) { $stems += $ModFolder }
+    $stems += 'description'
+    $names = @(foreach ($stem in $stems) { "$stem.txt"; "$stem.bbcode" })
     foreach ($at in @($Ref, '')) {
-        foreach ($name in @("$ItemId.txt", "$ItemId.bbcode", 'description.txt', 'description.bbcode')) {
+        foreach ($name in $names) {
             $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $at
             if ($null -ne $file) { return $file }
         }
@@ -880,7 +885,8 @@ function Get-ItemDescriptionUpdate {
     param($Item, $Release, [string]$ContentFolder, [string]$Label)
 
     $gameVersion = Get-MeitouGameVersion -ContentFolder $ContentFolder
-    $repoText = Get-RepoDescription -Repo $Item.repo -ItemId $Item.itemId -Ref $Release.tag_name
+    $modFolder = Split-Path $ContentFolder -Leaf
+    $repoText = Get-RepoDescription -Repo $Item.repo -ItemId $Item.itemId -Ref $Release.tag_name -ModFolder $modFolder
     if ($repoText) { return (Get-RepoDescriptionUpdate -GameVersion $gameVersion -Text $repoText -Label $Label) }
     if (-not $gameVersion) { return $null }
 
