@@ -449,7 +449,7 @@ Describe 'description from the default branch and forced runs' {
 }
 
 Describe 'description named by the mod folder' {
-    It 'reads docs/workshop/<mod folder> for a repository releasing several mods' {
+    It 'reads the mod folder''s file for a repository releasing several mods' {
         Mock Get-RepoFile { if ($Path -eq 'docs/workshop/KenshiRacesLeoma.txt') { 'leoma' } else { $null } }
         Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' -ModFolder 'KenshiRacesLeoma' | Should -Be 'leoma'
     }
