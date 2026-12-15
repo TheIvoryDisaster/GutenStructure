@@ -40,6 +40,14 @@ class PrivateFrameworkTests(unittest.TestCase):
                         self.assertEqual(step['if'], "inputs.framework-repository != ''")
                         self.assertIs(step['with']['persist-credentials'], False)
 
+    def test_the_framework_builds_on_the_mods_engine(self):
+        """On its own engine submodule the build mixes two engines and the tests can't load one of them."""
+        for name, jobs in BUILDERS.items():
+            for key in jobs:
+                with self.subTest(name=name, job=key):
+                    runs = '\n'.join(step.get('run', '') for step in load(name)['jobs'][key]['steps'])
+                    self.assertIn('MeitouEngineDir=$GITHUB_WORKSPACE/engine/', runs)
+
     def test_releasing_passes_the_framework_to_its_compatibility_check(self):
         job = load('package-meitou-mod.yml')['jobs']['production-compatibility']
         self.assertEqual(job['secrets'], {'framework-token': TOKEN})

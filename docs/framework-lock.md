@@ -84,7 +84,8 @@ A framework in a private repository can't be locked: the build downloads release
      framework-token: ${{ secrets.RTW_READ_TOKEN }}
    ```
 
-The job checks out the framework's default branch with its submodules in `_framework/` and sets `MeitouFrameworkSources`; only that checkout
+The job checks out the framework's default branch with its submodules in `_framework/` and sets `MeitouFrameworkSources`
+and `MeitouEngineDir` (the mod's `engine/`, so the build holds one engine); only that checkout
 gets the token. `framework-update.yml` does not move such a dependency: its range in `meitou.json` is kept by hand.
 
 ## Moving the lock

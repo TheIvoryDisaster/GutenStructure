@@ -122,6 +122,8 @@ jobs:
           [[ "$FRAMEWORK_PROJECT" =~ ^[A-Za-z0-9_./-]+\.csproj$ && "$FRAMEWORK_PROJECT" != *..* ]] || { echo "invalid framework-project" >&2; exit 1; }
           [ -f "_framework/$FRAMEWORK_PROJECT" ] || { echo "framework-project not found: $FRAMEWORK_PROJECT" >&2; exit 1; }
           echo "MeitouFrameworkSources=$GITHUB_WORKSPACE/_framework/$FRAMEWORK_PROJECT" >> "$GITHUB_ENV"
+          # One engine in the build: without this the framework builds and loads its own submodule.
+          echo "MeitouEngineDir=$GITHUB_WORKSPACE/engine/" >> "$GITHUB_ENV"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: TheIvoryDisaster/GutenStructure
