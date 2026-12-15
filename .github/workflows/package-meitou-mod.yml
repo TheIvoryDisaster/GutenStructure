@@ -4,7 +4,8 @@
 #   Kenshi/mods/ (the mod's DLL and PDB, the other DLLs meitou.json lists and private-assemblies, meitou.json, <mod-folder>.mod, items/
 #   and its imported models; the game supplies its own assemblies) and uploads the zip and its SHA-256 as a workflow artifact. The version comes only from <mod-folder>/meitou.json.
 # - publish (contents: write on the caller's own GITHUB_TOKEN): downloads that artifact and creates the release. It checks out only a pinned central
-#   publisher implementation and runs nothing from the caller. No secrets are accepted; callers must not pass secrets: inherit.
+#   publisher implementation and runs nothing from the caller. The only secret is framework-token
+#   (package's checkout of a private framework), passed by name; callers must not pass secrets: inherit.
 #
 # Channels:
 # - beta: prerelease <slug>-<version>-beta.<commit> (one per run, never moved) and rolling prerelease <slug>-beta whose asset is
@@ -18,6 +19,14 @@ name: Package Meitou mod
 on:
   workflow_call:
     inputs:
+      framework-repository:
+        description: owner/name of a private framework to build from source (its default branch); needs framework-project and framework-token.
+        type: string
+        default: ''
+      framework-project:
+        description: The framework's .csproj, from its repository root.
+        type: string
+        default: ''
       mod-folder:
         description: Folder holding the mod's .csproj and meitou.json; also the DLL's and the zip's name (e.g. RivalryCore).
         type: string
@@ -57,6 +66,10 @@ on:
       sha256:
         description: SHA-256 of the published zip.
         value: ${{ jobs.package.outputs.sha256 }}
+    secrets:
+      framework-token:
+        description: Token with Contents read-only on framework-repository. Only its checkout step receives it.
+        required: false
 
 permissions:
   contents: read
@@ -65,6 +78,11 @@ jobs:
   production-compatibility:
     if: inputs.channel == 'release'
     uses: ./.github/workflows/upstream-compatibility.yml
+    with:
+      framework-repository: ${{ inputs.framework-repository }}
+      framework-project: ${{ inputs.framework-project }}
+    secrets:
+      framework-token: ${{ secrets.framework-token }}
 
   package:
     needs: production-compatibility
@@ -102,6 +120,27 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      # A framework in a private repository, built from source instead of a locked release (docs/framework-lock.md "Private framework").
+      - name: Check out the private framework
+        if: inputs.framework-repository != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.framework-repository }}
+          token: ${{ secrets.framework-token }}
+          path: _framework
+          submodules: recursive
+          persist-credentials: false
+      - name: Build against the private framework
+        if: inputs.framework-repository != ''
+        shell: bash
+        env:
+          FRAMEWORK_PROJECT: ${{ inputs.framework-project }}
+        run: |
+          [[ "$FRAMEWORK_PROJECT" =~ ^[A-Za-z0-9_./-]+\.csproj$ && "$FRAMEWORK_PROJECT" != *..* ]] || { echo "invalid framework-project" >&2; exit 1; }
+          [ -f "_framework/$FRAMEWORK_PROJECT" ] || { echo "framework-project not found: $FRAMEWORK_PROJECT" >&2; exit 1; }
+          echo "MeitouFrameworkSources=$GITHUB_WORKSPACE/_framework/$FRAMEWORK_PROJECT" >> "$GITHUB_ENV"
+          # One engine in the build: without this the framework builds and loads its own submodule.
+          echo "MeitouEngineDir=$GITHUB_WORKSPACE/engine/" >> "$GITHUB_ENV"
 
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:

@@ -69,6 +69,25 @@ In the consumer's git-ignored `Meitou.user.props`, imported by its `Directory.Bu
 - Both settings reach the framework project as globals, so a framework that imports this file resolves its own frameworks from the same
   clones (chains); engine references drop them again, so the engine builds once.
 
+## Private framework
+
+A framework in a private repository can't be locked: the build downloads release assets without a token. Build it from source on CI instead.
+
+1. Create a fine-grained token with Contents read-only on the framework's repository only, and save it as an Actions secret in the mod's.
+2. Pass it by name to each shared workflow that builds the mod (`build-dotnet`, `package-validation`, `upstream-compatibility`,
+   `package-meitou-mod`, `engine-update`, `meitou-compat`):
+   ```yaml
+   with:
+     framework-repository: TheIvoryDisaster/RepopulateTheWasteland
+     framework-project: RepopulateTheWasteland/RepopulateTheWasteland.csproj
+   secrets:
+     framework-token: ${{ secrets.RTW_READ_TOKEN }}
+   ```
+
+The job checks out the framework's default branch with its submodules in `_framework/` and sets `MeitouFrameworkSources`
+and `MeitouEngineDir` (the mod's `engine/`, so the build holds one engine); only that checkout
+gets the token. `framework-update.yml` does not move such a dependency: its range in `meitou.json` is kept by hand.
+
 ## Moving the lock
 
 A PR edits `meitou.lock.json` (and the engine submodule when the lock's engine changes). Pin immutable tags only: `<slug>-v<version>` or
