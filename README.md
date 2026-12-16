@@ -27,6 +27,7 @@ Mod repositories consume framework releases through `meitou.lock.json` and `msbu
 - [Promotion descriptions](docs/promotion-description.md)
 - [Mod number blocks](docs/numbers.md): each mod's 100-number block for task types and dialogue codes
 - [Workshop Watcher](docs/workshop-watcher.md): authors' own PCs upload new GitHub releases to the Steam Workshop
+- [Kenshi commands](docs/kenshi-commands.md): PowerShell commands that publish, update and start mods on an author's PC
 - [Terraform module](terraform/README.md)
 
 Publishing is intentionally unavailable until centrally enforced identity and quota checks exist. The Terraform module creates storage containers and retention rules on a **dedicated** storage account; it does not grant workload access or adopt the existing shared account.

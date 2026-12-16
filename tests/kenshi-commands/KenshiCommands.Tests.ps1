@@ -1,0 +1,51 @@
+BeforeAll {
+    $script:Dir = Join-Path $PSScriptRoot '..\..\tools\kenshi-commands'
+    foreach ($name in 'Publish-KenshiMod', 'Update-KenshiMod', 'Start-Kenshi') { . (Join-Path $script:Dir "$name.ps1") }
+}
+
+Describe 'scripts' {
+    It '<name> parses and defines its command' -ForEach @(
+        @{ name = 'Publish-KenshiMod' }
+        @{ name = 'Update-KenshiMod' }
+        @{ name = 'Start-Kenshi' }
+    ) {
+        $errors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Dir "$name.ps1"), [ref]$null, [ref]$errors) | Out-Null
+        $errors | Should -BeNullOrEmpty
+        Get-Command $name -CommandType Function | Should -Not -BeNullOrEmpty
+    }
+
+    It 'names no user folder or credential' {
+        # The repository is public: paths come from $env:USERPROFILE and tokens from the gh login.
+        $text = Get-ChildItem $script:Dir -Filter *.ps1 | ForEach-Object { Get-Content $_.FullName -Raw }
+        $text -join "`n" | Should -Not -Match '(?i)[a-z]:\\Users\\[^\\$]'
+        $text -join "`n" | Should -Not -Match '(ghp_|gho_|github_pat_)[A-Za-z0-9_]{20,}'
+    }
+}
+
+Describe 'Publish-KenshiMod' {
+    It 'tags <id> <version> as <tag>' -ForEach @(
+        @{ id = 'bathhouse'; version = '0.3.0'; tag = 'bathhouse-v0.3.0' }
+        @{ id = 'work.bars'; version = '1.2.3'; tag = 'work-bars-v1.2.3' }
+    ) {
+        Get-KenshiModTag $id $version | Should -Be $tag
+    }
+}
+
+Describe 'Update-KenshiMod' {
+    It 'counts <url> as <expected>' -ForEach @(
+        @{ url = 'https://github.com/Meitou-Modding-Ecosystem/Bathhouse.git'; expected = $true }
+        @{ url = 'git@github.com:meitou-modding-ecosystem/storage'; expected = $true }
+        @{ url = 'https://github.com/TheIvoryDisaster/GutenStructure'; expected = $true }
+        @{ url = 'https://github.com/VlcekM/MeitouClient'; expected = $false }
+        @{ url = ''; expected = $false }
+    ) {
+        Test-KenshiModRepoUrl $url | Should -Be $expected
+    }
+}
+
+Describe 'Start-Kenshi' {
+    It 'quotes arguments with spaces or quotes' {
+        ConvertTo-KenshiCommandLine @('--load', 'C:\saves\Phoenix Glaives', '--x', 'a"b') | Should -Be '--load "C:\saves\Phoenix Glaives" --x "a\"b"'
+    }
+}
