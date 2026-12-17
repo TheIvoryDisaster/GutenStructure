@@ -195,13 +195,15 @@ public sealed partial class ModTextTests
     }
 
     /// <summary>
-    /// The labels, hints, sub-groups, choices and buttons of every <see cref="SettingAttribute"/> in the mod.
+    /// The labels, hints, sub-groups, choices and buttons of every <see cref="SettingAttribute"/> in the mod, but the What's new window's
+    /// hidden <c>SeenVersion</c>, which no player sees.
     /// </summary>
     static IEnumerable<string> SettingTexts(Assembly mod)
     {
         const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
         var settings = mod.GetTypes()
             .SelectMany(t => t.GetMembers(all))
+            .Where(m => m.Name != "SeenVersion")
             .Select(m => m.GetCustomAttribute<SettingAttribute>())
             .OfType<SettingAttribute>();
         foreach (var s in settings)
