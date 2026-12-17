@@ -53,6 +53,28 @@ public sealed class WhatsNewTests
 
     #endregion
 
+    #region The title
+
+    [Theory]
+    [InlineData("en_GB", "Storage 1.2.0: what's new")]
+    [InlineData("de_DE", "Storage 1.2.0: Was ist neu")]
+    [InlineData("pt-BR", "Storage 1.2.0: novidades")]
+    [InlineData("ru", "Storage 1.2.0: что нового")]
+    [InlineData("xx_YY", "Storage 1.2.0: what's new")]
+    public void The_title_is_in_the_games_language(string language, string title) =>
+        Assert.Equal(title, WhatsNewTitle.For(language, "Storage", "1.2.0"));
+
+    [Fact]
+    public void The_title_has_every_Kenshi_language()
+    {
+        string[] kenshi = ["en_GB", "de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "zh_CN"];
+
+        Assert.Equal(kenshi.Order(), WhatsNewTitle.Patterns.Keys.Order());
+        Assert.All(WhatsNewTitle.Patterns.Values, p => Assert.True(p.Contains("{1}") && p.Contains("{2}"), p));
+    }
+
+    #endregion
+
     #region Shared rules
 
     /// <summary>
