@@ -341,7 +341,7 @@ internal sealed class WhatsNewWindow : IUiExtension
         root.Children.Add(new UiNode("whats-new-backdrop", UiNodeKind.Button) { Style = _dim, Action = _action });
         var placement = new UiPlacement(Width, Height, Left: new UiLength(-Width / 2, 0.5f), Top: new UiLength(-Height / 2, 0.5f));
         var panel = new UiNode("whats-new-panel") { Placement = placement, Style = _panel };
-        string title = WhatsNewTitle.For(Loc.Language.Code, _modName, _current);
+        string title = WhatsNewTitle.For(Loc.Language.Code, _modName, _current.ToString());
         panel.Children.Add(Text("whats-new-title", title, Margin, 12, Width - Margin * 2 - 40, 28, _title));
         panel.Children.Add(new UiNode("whats-new-x", UiNodeKind.Button)
         {
