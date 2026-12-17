@@ -23,12 +23,12 @@ framework, so no mod depends on another for it.
    `<Import Project="build/gutenstructure/msbuild/Meitou.Localisation.targets" Condition="Exists('...')" />`.
 2. Add `<Mod>/Locale/<code>.json` for the nine languages.
 3. In `Initialize`: `ModText.Register(context);` (`using GutenStructure.Localisation;`).
-4. Pass each text a player sees through `ModText.Get`, `Format` or `Mark`, with the English as a plain string literal. Build a sentence from
+4. Pass each text a player sees through `ModText.Get`, `Format` or `Mark`, with the English as plain string literals (joining them with `+` is fine). Build a sentence from
    a whole template (`ModText.Format("{1} has given birth.", name)`), never by joining translated pieces, so a language can reorder it.
 5. The test project sets `<MeitouLocalisationTests>true</MeitouLocalisationTests>`. The shared tests check every mod assembly in the test
-   output that carries catalogues (each package of a repository that ships several): a catalogue for each language, the same messages in
-   each, no blank translation, the same placeholders, and every text the code passes to `ModText` as a literal and every setting's label,
-   hint, sub-group, choice and button present.
+   output that carries catalogues and is built from the repository (each package of a repository that ships several; a locked framework is
+   checked in its own): a catalogue for each language, the same messages in each, no blank translation, the same placeholders, and every
+   text the code passes to `ModText` as a literal and every setting's label, hint, sub-group, choice and button present.
 
 Texts kept in a constant or read from data files are not found by the source scan: the mod's own tests list them.
 

@@ -31,7 +31,8 @@ public sealed partial class ModTextTests
     static readonly string[] Languages = ["de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "zh_CN"];
 
     /// <summary>
-    /// The mod assemblies in the test output that carry catalogues.
+    /// The mod assemblies in the test output that carry catalogues and are built from this repository (a framework the lock downloads is
+    /// checked in its own).
     /// </summary>
     static readonly Lazy<Assembly[]> Mods = new(FindMods);
 
@@ -44,6 +45,7 @@ public sealed partial class ModTextTests
             .Select(TryLoad)
             .Where(a => a?.GetType(ReaderType) is not null && a.GetManifestResourceNames().Any(n => n.StartsWith(Prefix, StringComparison.Ordinal)))
             .Cast<Assembly>()
+            .Where(a => Project(a) is not null)
             .OrderBy(a => a.GetName().Name, StringComparer.Ordinal),
     ];
 
@@ -144,10 +146,17 @@ public sealed partial class ModTextTests
     #region Texts the mod shows
 
     /// <summary>
-    /// <c>ModText.Get</c>, <c>Format</c> or <c>Mark</c> called with a plain string literal (an <c>@</c> or interpolated string is not read).
+    /// <c>ModText.Get</c>, <c>Format</c> or <c>Mark</c> called with plain string literals, alone or joined with <c>+</c> (an <c>@</c> or
+    /// interpolated string is not read).
     /// </summary>
-    [GeneratedRegex(@"ModText\.(?:Get|Format|Mark)\(\s*""((?:[^""\\\r\n]|\\.)*)""")]
+    [GeneratedRegex(@"ModText\.(?:Get|Format|Mark)\(\s*((?:""(?:[^""\\\r\n]|\\.)*""\s*\+\s*)*""(?:[^""\\\r\n]|\\.)*"")")]
     private static partial Regex MarkedText();
+
+    /// <summary>
+    /// One string literal of a marked text that the code joins with <c>+</c>.
+    /// </summary>
+    [GeneratedRegex(@"""((?:[^""\\\r\n]|\\.)*)""")]
+    private static partial Regex Literal();
 
     [Fact]
     public void Every_text_the_code_marks_is_in_the_catalogues()
@@ -182,16 +191,29 @@ public sealed partial class ModTextTests
     /// </summary>
     static IEnumerable<string> SourceTexts(Assembly mod)
     {
-        string root = mod.GetName().Name!;
-        string? project = Directory.EnumerateFiles(RepositoryRoot(), root + ".csproj", SearchOption.AllDirectories)
-            .FirstOrDefault(p => !p.Contains($"{Path.DirectorySeparatorChar}engine{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
-        Assert.True(project is not null, $"No {root}.csproj under {RepositoryRoot()}");
-
-        string folder = Path.GetDirectoryName(project)!;
+        string folder = Path.GetDirectoryName(Project(mod))!;
         var files = Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                 && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
-        return files.SelectMany(f => MarkedText().Matches(File.ReadAllText(f)).Select(m => Unescape(m.Groups[1].Value)));
+        return files.SelectMany(f => MarkedText().Matches(File.ReadAllText(f)).Select(m => Joined(m.Groups[1].Value)));
+    }
+
+    /// <summary>
+    /// A marked text's literals joined, as the code joins them: <c>"a" + "b"</c> is <c>ab</c>.
+    /// </summary>
+    static string Joined(string literals)
+    {
+        return string.Concat(Literal().Matches(literals).Select(l => Unescape(l.Groups[1].Value)));
+    }
+
+    /// <summary>
+    /// The project <c>&lt;assembly name&gt;.csproj</c> under the repository, outside the engine and GutenStructure submodules; null for none.
+    /// </summary>
+    static string? Project(Assembly mod)
+    {
+        char s = Path.DirectorySeparatorChar;
+        return Directory.EnumerateFiles(RepositoryRoot(), mod.GetName().Name + ".csproj", SearchOption.AllDirectories)
+            .FirstOrDefault(p => !p.Contains($"{s}engine{s}", StringComparison.Ordinal) && !p.Contains($"{s}build{s}", StringComparison.Ordinal));
     }
 
     /// <summary>
