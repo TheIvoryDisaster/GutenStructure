@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    A mod's translations (docs/translations.md). Import it from a mod repository's Directory.Build.targets. A mod project (a folder with
+    meitou.json) that keeps a Locale folder beside it gets Localisation/ModText.cs compiled in and Locale/<code>.json embedded. A test project
+    that sets MeitouLocalisationTests to true gets Localisation/ModTextTests.cs, which checks every mod assembly beside it that carries
+    catalogues. Source, not a framework: each mod carries its own copy and references no other mod for it.
+  -->
+
+  <PropertyGroup>
+    <_MeitouLocalisation Condition="Exists('$(MSBuildProjectDirectory)/meitou.json') and Exists('$(MSBuildProjectDirectory)/Locale')">true</_MeitouLocalisation>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_MeitouLocalisation)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)Localisation/ModText.cs" Link="Localisation/ModText.cs" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/Locale/*.json" LogicalName="GutenStructure.Locale.%(Filename).json" WithCulture="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MeitouLocalisationTests)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)Localisation/ModTextTests.cs" Link="Localisation/ModTextTests.cs" />
+    <AssemblyMetadata Include="MeitouRepositoryRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../..'))" />
+  </ItemGroup>
+
+</Project>

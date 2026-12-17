@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Text.Json;
 using Meitou.Content;
 using Meitou.Game.Ui;
+using Meitou.Localisation;
 using Meitou.Modding;
 
 namespace GutenStructure.WhatsNew;
@@ -340,7 +341,8 @@ internal sealed class WhatsNewWindow : IUiExtension
         root.Children.Add(new UiNode("whats-new-backdrop", UiNodeKind.Button) { Style = _dim, Action = _action });
         var placement = new UiPlacement(Width, Height, Left: new UiLength(-Width / 2, 0.5f), Top: new UiLength(-Height / 2, 0.5f));
         var panel = new UiNode("whats-new-panel") { Placement = placement, Style = _panel };
-        panel.Children.Add(Text("whats-new-title", $"{_modName} {_current}: what's new", Margin, 12, Width - Margin * 2 - 40, 28, _title));
+        string title = WhatsNewTitle.For(Loc.Language.Code, _modName, _current);
+        panel.Children.Add(Text("whats-new-title", title, Margin, 12, Width - Margin * 2 - 40, 28, _title));
         panel.Children.Add(new UiNode("whats-new-x", UiNodeKind.Button)
         {
             Placement = new UiPlacement(30, 28, Left: Width - Margin - 30, Top: 12),
@@ -423,4 +425,40 @@ internal sealed class WhatsNewWindow : IUiExtension
     static UiStyle Label(Vector4 colour, float scale) => new() { Text = colour, TextScale = scale, TextAlign = "Left VCenter" };
 
     #endregion
+}
+
+/// <summary>
+/// The window's title in each Kenshi language (docs/translations.md); the window's only text of its own besides the mod's lines.
+/// </summary>
+internal static class WhatsNewTitle
+{
+    /// <summary>
+    /// The title pattern by language code: <c>{1}</c> the mod's name, <c>{2}</c> its version.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> Patterns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["en_GB"] = "{1} {2}: what's new",
+        ["de_DE"] = "{1} {2}: Was ist neu",
+        ["es_ES"] = "{1} {2}: novedades",
+        ["fr_FR"] = "{1} {2} : quoi de neuf",
+        ["it_IT"] = "{1} {2}: novità",
+        ["ja_JP"] = "{1} {2}：更新内容",
+        ["ko_KR"] = "{1} {2}: 새로운 소식",
+        ["pt_BR"] = "{1} {2}: novidades",
+        ["ru_RU"] = "{1} {2}: что нового",
+        ["zh_CN"] = "{1} {2}：更新内容",
+    };
+
+    /// <summary>
+    /// The title in <paramref name="language"/> (its code, else its language part), English for any other.
+    /// </summary>
+    public static string For(string language, string mod, string version)
+    {
+        string code = language.Replace('-', '_');
+        string part = code.Split('_')[0];
+        string pattern = Patterns.GetValueOrDefault(code)
+            ?? Patterns.FirstOrDefault(p => p.Key.Split('_')[0].Equals(part, StringComparison.OrdinalIgnoreCase)).Value
+            ?? Patterns["en_GB"];
+        return Loc.Format(pattern, mod, version);
+    }
 }
