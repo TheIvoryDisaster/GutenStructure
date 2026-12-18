@@ -5,7 +5,7 @@ command; a profile dot-sources it. They use the PC's `gh` login and store no cre
 
 | Command | What it does |
 | --- | --- |
-| `Publish-KenshiMod` | Promotes beta -> main -> release in every repo the [Workshop Watcher](workshop-watcher.md) publishes, when beta holds something no production release has, and merges each promotion PR with the owner's bypass once its required checks pass. Skips, and names the mod, when the version in `meitou.json` already has a release tag. |
+| `Publish-KenshiMod` | Promotes beta -> main -> release in every repo the [Workshop Watcher](workshop-watcher.md) publishes, when beta holds something no production release has, and merges each promotion PR with the owner's bypass once its required checks pass. Skips, and names the mod, when the version in `meitou.json` already has a release tag. Carries on at main -> release when beta is already in main. |
 | `Update-KenshiMod` | Pulls every Kenshi mod repo in the repos folder on its integration branch, then builds and installs the ones that changed. Skips repos with uncommitted work. |
 | `Start-Kenshi` (alias `Run-Kenshi`) | Builds the local MeitouClient clone and starts the game or the launcher. |
 

@@ -32,6 +32,27 @@ Describe 'Publish-KenshiMod' {
     }
 }
 
+Describe 'Test-KenshiBetaInMain' {
+    BeforeAll {
+        $script:Repo = Join-Path ([IO.Path]::GetTempPath()) ("kenshi-beta-in-main-" + [guid]::NewGuid())
+        git init -q $script:Repo
+        git -C $script:Repo -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
+        git -C $script:Repo update-ref refs/remotes/origin/main HEAD
+        git -C $script:Repo -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
+        git -C $script:Repo update-ref refs/remotes/origin/beta HEAD
+    }
+    AfterAll { Remove-Item -Recurse -Force $script:Repo }
+
+    It 'is false while beta has commits main lacks' {
+        Test-KenshiBetaInMain $script:Repo | Should -BeFalse
+    }
+
+    It 'is true once main holds beta' {
+        git -C $script:Repo update-ref refs/remotes/origin/main refs/remotes/origin/beta
+        Test-KenshiBetaInMain $script:Repo | Should -BeTrue
+    }
+}
+
 Describe 'Update-KenshiMod' {
     It 'counts <url> as <expected>' -ForEach @(
         @{ url = 'https://github.com/Meitou-Modding-Ecosystem/Bathhouse.git'; expected = $true }
