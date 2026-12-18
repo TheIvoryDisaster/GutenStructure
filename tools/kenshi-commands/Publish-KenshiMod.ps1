@@ -17,6 +17,7 @@
 #      and the main -> release PR is up to date (release's "Release readiness" check is strict). Push it, PR into main.
 #   5. Wait for the required checks, then merge with your release-debugger bypass (--admin). You can't approve your own PR; the org's
 #      branch policy names this bypass as the owner's route. CI is never bypassed: a red or missing check stops that repo.
+#      When beta is already in main (an earlier run stopped at main -> release), steps 4 and 5 are skipped.
 #   6. PR main -> release, wait for its checks (Release readiness included), merge with the bypass. release.yml then tags and publishes;
 #      the Workshop Watcher uploads at its next run (or run Update-SteamWorkshop).
 
@@ -58,6 +59,12 @@ function Open-KenshiPr([string]$Repo, [string]$Head, [string]$Base, [string]$Tit
     $number = [int](($url.Trim() -split '/')[-1])
     Write-Host "    opened PR #$number ($Head -> $Base)"
     return $number
+}
+
+# True when origin/main already holds every commit of origin/beta (nothing left for beta -> main).
+function Test-KenshiBetaInMain([string]$Path) {
+    git -C $Path merge-base --is-ancestor origin/beta origin/main 2>$null
+    return $LASTEXITCODE -eq 0
 }
 
 function Merge-KenshiPr([string]$Repo, [int]$Number) {
@@ -164,6 +171,16 @@ function Publish-KenshiMod {
         Write-Host "  will publish: $($fresh -join ', ')"
         if ($stale.Count -gt 0) { Write-Host "  changed but not bumped (won't publish): $($stale -join ', ')" -ForegroundColor Yellow }
         if ($DryRun) { $summary += "$repo`: would promote ($($fresh -join ', '))"; continue }
+
+        # A run that stopped at main -> release already put all of beta into main: carry on from step 6 instead of opening an empty PR.
+        if (Test-KenshiBetaInMain $path) {
+            Write-Host "  beta is already in main: continuing at main -> release"
+            if ($Stage -eq 'Main') { $summary += "$repo`: already on main"; continue }
+            $toRelease = Open-KenshiPr $repo 'main' 'release' "Release $($fresh -join ', ')"
+            if (-not $toRelease -or -not (Merge-KenshiPr $repo $toRelease)) { $summary += "$repo`: on main, stopped at main -> release (#$toRelease)"; continue }
+            $summary += "$repo`: released $($fresh -join ', ') (#$toRelease)"
+            continue
+        }
 
         # 4. Promotion branch: beta + main + release.
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
