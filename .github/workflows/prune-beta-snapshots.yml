@@ -1,0 +1,62 @@
+# Deletes old beta snapshot prereleases (<slug>-<version>-beta.<commit>) in every Meitou-Modding-Ecosystem repository, keeping the newest
+# few per slug and every snapshot a meitou.lock.json pins (docs/beta-snapshots.md). Production releases and the rolling <slug>-beta are
+# never touched. The schedule deletes; a manual run is a dry run unless "apply" is ticked. Needs MEITOU_BOT_APP_ID and MEITOU_BOT_KEY in
+# the Default environment; without them it does nothing. Scheduled runs fire only from the default branch.
+name: Prune beta snapshots
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete (otherwise only list what would go)
+        type: boolean
+        default: false
+      keep:
+        description: Snapshots to keep per slug
+        type: number
+        default: 5
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prune-beta-snapshots
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    environment: Default
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HAS_APP: ${{ secrets.MEITOU_BOT_APP_ID != '' && secrets.MEITOU_BOT_KEY != '' }}
+    steps:
+      - name: Skip without the org bot App
+        if: env.HAS_APP != 'true'
+        run: echo "::notice::MEITOU_BOT_APP_ID and MEITOU_BOT_KEY are not set; nothing pruned."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_APP == 'true'
+        with:
+          persist-credentials: false
+      - id: app
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.MEITOU_BOT_APP_ID }}
+          private-key: ${{ secrets.MEITOU_BOT_KEY }}
+          owner: Meitou-Modding-Ecosystem
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Prune
+        if: env.HAS_APP == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+          KEEP: ${{ inputs.keep || 5 }}
+        # The engine fork publishes Meitou builds, not mod snapshots.
+        run: |
+          args=(--owner Meitou-Modding-Ecosystem --exclude MeitouClientSandbox --keep "$KEEP")
+          if [ "$APPLY" = "true" ]; then args+=(--apply); fi
+          python3 scripts/prune_beta_snapshots.py "${args[@]}"

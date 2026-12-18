@@ -25,6 +25,7 @@ Mod repositories consume framework releases through `meitou.lock.json` and `msbu
 - [Cost assumptions](docs/costs.md)
 - [Daily PR digest](docs/pr-digest.md)
 - [Promotion descriptions](docs/promotion-description.md)
+- [Beta snapshot pruning](docs/beta-snapshots.md): old beta prereleases deleted daily, pinned ones kept
 - [Mod number blocks](docs/numbers.md): each mod's 100-number block for task types and dialogue codes
 - [Workshop Watcher](docs/workshop-watcher.md): authors' own PCs upload new GitHub releases to the Steam Workshop
 - [Kenshi commands](docs/kenshi-commands.md): PowerShell commands that publish, update and start mods on an author's PC
