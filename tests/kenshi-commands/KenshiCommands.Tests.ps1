@@ -65,6 +65,55 @@ Describe 'Update-KenshiMod' {
     }
 }
 
+Describe 'Update-KenshiMod build throttle' {
+    It 'uses <threads> of <processors> processors by default' -ForEach @(
+        @{ processors = 24; threads = 16 }
+        @{ processors = 12; threads = 8 }
+        @{ processors = 1; threads = 1 }
+    ) {
+        Get-KenshiDefaultBuildThreads $processors | Should -Be $threads
+    }
+
+    It 'builds <nodes> projects at once on <threads> processors' -ForEach @(
+        @{ threads = 16; nodes = 8 }
+        @{ threads = 8; nodes = 4 }
+        @{ threads = 1; nodes = 1 }
+    ) {
+        Get-KenshiBuildNodes $threads | Should -Be $nodes
+    }
+}
+
+Describe 'Test-KenshiEngineMovesOnly' {
+    BeforeAll {
+        $script:Repo = Join-Path ([IO.Path]::GetTempPath()) ("kenshi-engine-moves-" + [guid]::NewGuid())
+        git init -q $script:Repo
+        function script:Commit([string]$File, [string]$Subject) {
+            Set-Content (Join-Path $script:Repo $File) ([guid]::NewGuid())
+            git -C $script:Repo add -A
+            git -C $script:Repo -c user.name=t -c user.email=t@t commit -q -m $Subject
+            return (git -C $script:Repo rev-parse HEAD)
+        }
+        $script:Start = Commit 'README.md' 'Start'
+        $script:Nightly = Commit 'engine' 'Move the engine to Meitou v0.30.3-nightly.20261215'
+        $script:Release = Commit 'engine' 'Move the engine to Meitou v0.38.1'
+        $script:ByHand = Commit 'engine' 'Point the engine at a fork commit'
+        $script:Code = Commit 'Mod.cs' 'Change the mod'
+    }
+    AfterAll { Remove-Item -Recurse -Force $script:Repo }
+
+    It 'skips nightly and release engine moves' {
+        Test-KenshiEngineMovesOnly $script:Repo $script:Start $script:Release | Should -BeTrue
+    }
+
+    It 'builds an engine change that is not a bot move' {
+        Test-KenshiEngineMovesOnly $script:Repo $script:Release $script:ByHand | Should -BeFalse
+    }
+
+    It 'builds when any other file changed' {
+        Test-KenshiEngineMovesOnly $script:Repo $script:ByHand $script:Code | Should -BeFalse
+    }
+}
+
 Describe 'Start-Kenshi' {
     It 'quotes arguments with spaces or quotes' {
         ConvertTo-KenshiCommandLine @('--load', 'C:\saves\Phoenix Glaives', '--x', 'a"b') | Should -Be '--load "C:\saves\Phoenix Glaives" --x "a\"b"'

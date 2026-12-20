@@ -2,16 +2,18 @@
 # the ones that took real changes. Dot-sourced by the Windows PowerShell and PowerShell 7 profiles.
 #
 # A repo counts when its origin URL is in the Meitou-Modding-Ecosystem org, or is GutenStructure,
-# RepopulateTheWasteland or RTWExtensions. A pull that brings only nightly engine moves (github-actions "Move the engine to
-# Meitou ...-nightly..." commits and their bot merges, touching nothing but the engine submodule) is not built.
+# RepopulateTheWasteland or RTWExtensions. A pull that brings only engine moves (github-actions "Move the engine to
+# Meitou ..." commits, nightly or release, and their bot merges, touching nothing but the engine submodule) is not built:
+# Directory.Build.rsp stamps the engine references at the mod's floor, so the built mod is the same whatever the pin.
 #
 # Before pulling, each repo is switched to its integration branch: beta where origin has one, else fork (the engine
 # clone), else origin's default branch. A repo with uncommitted changes, or whose branch is checked out in another
 # worktree, is left alone and skipped.
 #
 # Builds are throttled by default so a long run doesn't hold the whole CPU at full load: each build runs on the
-# first -BuildThreads logical processors (default 8 of 24 on the i9-12900K) at below-normal priority, MSBuild builds
-# at most 4 projects at once with no shared compiler server or reused nodes (those would escape the limit), and
+# first -BuildThreads logical processors (default two thirds of them, 16 of 24 on the i9-12900K) at below-normal
+# priority, MSBuild builds at most half that many projects at once with no shared compiler server or reused nodes
+# (those would escape the limit), and
 # there is a -CooldownSeconds pause after each build. -FullSpeed builds as before: every core, normal priority.
 #
 #   Update-KenshiMod                 every matching repo under $env:USERPROFILE\source\repos
@@ -27,14 +29,14 @@ function Test-KenshiModRepoUrl([string]$Url) {
            $Url -match '(?i)/RTWExtensions(\.git)?/?$'
 }
 
-# True when old..new holds nothing but nightly engine moves.
-function Test-KenshiNightlyOnly([string]$Repo, [string]$Old, [string]$New) {
+# True when old..new holds nothing but engine moves (nightly or release).
+function Test-KenshiEngineMovesOnly([string]$Repo, [string]$Old, [string]$New) {
     $paths = @(git -C $Repo diff --name-only $Old $New)
     if ($paths.Count -eq 0) { return $true }
     if (@($paths | Where-Object { $_ -ne 'engine' }).Count -gt 0) { return $false }
     $subjects = @(git -C $Repo log --no-merges --format=%s "$Old..$New")
     foreach ($s in $subjects) {
-        if ($s -notmatch '^Move the engine to Meitou v?\S*-nightly') { return $false }
+        if ($s -notmatch '^Move the engine to Meitou v?\d') { return $false }
     }
     return $true
 }
@@ -67,6 +69,16 @@ function Switch-KenshiIntegrationBranch([string]$Repo) {
     return $null
 }
 
+# Two thirds of the logical processors, at least one.
+function Get-KenshiDefaultBuildThreads([int]$Processors = [Environment]::ProcessorCount) {
+    return [Math]::Max(1, [int][Math]::Floor($Processors * 2 / 3))
+}
+
+# MSBuild nodes for a throttled build: half its processors, at least one.
+function Get-KenshiBuildNodes([int]$Threads) {
+    return [Math]::Max(1, [int][Math]::Floor($Threads / 2))
+}
+
 # dotnet build, throttled unless -FullSpeed. Child processes inherit this process's affinity and priority, so the
 # limits are set on PowerShell itself for the build's duration and put back afterwards.
 function Invoke-KenshiBuild([string]$Target, [bool]$FullSpeed, [int]$Threads) {
@@ -81,7 +93,7 @@ function Invoke-KenshiBuild([string]$Target, [bool]$FullSpeed, [int]$Threads) {
     try {
         $self.ProcessorAffinity = [IntPtr]([long]([Math]::Pow(2, $count) - 1))
         $self.PriorityClass = 'BelowNormal'
-        dotnet build $Target -nologo -v minimal -m:4 -nodeReuse:false -p:UseSharedCompilation=false | Out-Host
+        dotnet build $Target -nologo -v minimal "-m:$(Get-KenshiBuildNodes $count)" -nodeReuse:false -p:UseSharedCompilation=false | Out-Host
         return $LASTEXITCODE
     } finally {
         $self.ProcessorAffinity = $oldAffinity
@@ -126,7 +138,7 @@ function Update-KenshiMod {
         [string]$Root = (Join-Path $env:USERPROFILE 'source\repos'),
         [switch]$Force,
         [switch]$FullSpeed,
-        [int]$BuildThreads = 8,
+        [int]$BuildThreads = (Get-KenshiDefaultBuildThreads),
         [int]$CooldownSeconds = 10
     )
     $game = Get-Process MeitouClient -ErrorAction SilentlyContinue
@@ -168,9 +180,9 @@ function Update-KenshiMod {
         $new = git -C $path rev-parse HEAD
 
         if ($old -eq $new -and -not $Force) { $summary += "$name`: up to date"; continue }
-        if (-not $Force -and (Test-KenshiNightlyOnly $path $old $new)) {
-            $summary += "$name`: nightly engine moves only, not built"
-            Write-Host "  nightly engine moves only, not built" -ForegroundColor DarkGray
+        if (-not $Force -and (Test-KenshiEngineMovesOnly $path $old $new)) {
+            $summary += "$name`: engine moves only, not built"
+            Write-Host "  engine moves only, not built" -ForegroundColor DarkGray
             continue
         }
 
