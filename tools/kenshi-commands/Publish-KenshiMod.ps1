@@ -50,13 +50,21 @@ function Wait-KenshiPrChecks([string]$Repo, [int]$Number) {
 }
 
 # Finds or opens a PR from head into base; returns its number, or 0.
+# The PR number from gh pr create's output, or 0. gh 2.105 prints a "gh event listen" hint after the URL, so the
+# number is read from the /pull/<n> URL rather than the last line.
+function Get-KenshiPrNumber([string]$Output) {
+    if ($Output -match '/pull/(\d+)') { return [int]$Matches[1] }
+    return 0
+}
+
 function Open-KenshiPr([string]$Repo, [string]$Head, [string]$Base, [string]$Title) {
     $existing = gh pr list -R $Repo --base $Base --head $Head --state open --json number -q '.[0].number'
     if ($existing) { Write-Host "    reusing open PR #$existing ($Head -> $Base)"; return [int]$existing }
     $body = "Promotion opened by Publish-KenshiMod. The commit list below is filled in by the promotion-description workflow."
     $url = gh pr create -R $Repo --base $Base --head $Head --title $Title --body $body 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { Write-Host "    could not open the PR: $url" -ForegroundColor Red; return 0 }
-    $number = [int](($url.Trim() -split '/')[-1])
+    $number = Get-KenshiPrNumber $url
+    if (-not $number) { Write-Host "    opened a PR but found no PR URL in gh's output: $url" -ForegroundColor Red; return 0 }
     Write-Host "    opened PR #$number ($Head -> $Base)"
     return $number
 }
