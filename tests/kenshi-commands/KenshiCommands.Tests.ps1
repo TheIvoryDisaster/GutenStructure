@@ -30,6 +30,15 @@ Describe 'Publish-KenshiMod' {
     ) {
         Get-KenshiModTag $id $version | Should -Be $tag
     }
+
+    It 'reads the PR number when gh prints a hint after the URL' {
+        $output = "https://github.com/Meitou-Modding-Ecosystem/Bathhouse/pull/290`nTip: run gh event listen to follow this pull request"
+        Get-KenshiPrNumber $output | Should -Be 290
+    }
+
+    It 'reads 0 when gh printed no PR URL' {
+        Get-KenshiPrNumber 'pull request create failed' | Should -Be 0
+    }
 }
 
 Describe 'Test-KenshiBetaInMain' {
