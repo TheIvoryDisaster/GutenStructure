@@ -1,11 +1,12 @@
 """Deletes old beta snapshot prereleases across an organization's repositories (docs/beta-snapshots.md).
 
 Every push to a mod's beta publishes an immutable snapshot prerelease <slug>-<version>-beta.<commit> (package-meitou-mod.yml), and
-engine-update merges into beta every few hours, so they pile up. This keeps the newest --keep snapshots of each slug and deletes the rest,
-release and tag. It never touches production releases (<slug>-v<version>), the rolling <slug>-beta prerelease, drafts, or a snapshot that a
-meitou.lock.json pins on the default branch, beta, main, release or an open pull request's head of any repository scanned.
+engine-update merges into beta every few hours, so they pile up. This deletes them, release and tag, keeping the newest --keep of each slug
+(none by default) and the newest --keep-locked of a slug that some lock pins (a framework: framework-update takes its newest snapshot as the
+beta channel's candidate). It never touches production releases (<slug>-v<version>), the rolling <slug>-beta prerelease, drafts, or a
+snapshot that a meitou.lock.json pins on the default branch, beta, main, release or an open pull request's head of any repository scanned.
 
-    python3 scripts/prune_beta_snapshots.py --owner ORG [--keep 5] [--apply] [--exclude NAME]
+    python3 scripts/prune_beta_snapshots.py --owner ORG [--keep 0] [--keep-locked 1] [--apply] [--exclude NAME]
 
 Dry run unless --apply. GH_TOKEN needs contents: write on the repositories to delete (read is enough for a dry run).
 """
@@ -22,6 +23,7 @@ import urllib.request
 
 API = "https://api.github.com/"
 SNAPSHOT_TAG = re.compile(r"^(?P<slug>.+)-(?P<version>\d+\.\d+\.\d+)-beta\.(?P<commit>[0-9a-f]{7,40})$")
+PRODUCTION_TAG = re.compile(r"^(?P<slug>.+)-v(?P<version>\d+\.\d+\.\d+)$")
 LOCK_FILE = "meitou.lock.json"
 LOCK_BRANCHES = ("beta", "main", "release")
 # Seconds between deletions (two write requests each): stays under GitHub's limit of about 80 content-changing requests a minute.
@@ -34,6 +36,16 @@ def snapshot_slug(tag):
     """The slug of a beta snapshot tag, or None for any other tag (production, rolling beta, anything else)."""
     match = SNAPSHOT_TAG.match(tag)
     return match.group("slug") if match else None
+
+
+def locked_slugs(pinned):
+    """(repo, slug) of every framework a lock pins, by a beta snapshot or a production release: the slugs framework-update reads."""
+    slugs = set()
+    for repo, tag in pinned:
+        match = SNAPSHOT_TAG.match(tag) or PRODUCTION_TAG.match(tag)
+        if match:
+            slugs.add((repo, match.group("slug")))
+    return slugs
 
 
 def pinned_tags(lock_text):
@@ -51,11 +63,12 @@ def pinned_tags(lock_text):
     return pins
 
 
-def plan(repo, releases, pinned, keep):
+def plan(repo, releases, pinned, keep, keep_locked=1):
     """
-    The snapshot releases of one repository to delete: per slug, all but the newest keep, never a pinned one. Only published prereleases
-    with a snapshot tag count; pinned snapshots still take a place among the newest.
+    The snapshot releases of one repository to delete: per slug, all but the newest keep (keep_locked for a slug some lock pins), never a
+    pinned one. Only published prereleases with a snapshot tag count; pinned snapshots still take a place among the newest.
     """
+    locked = locked_slugs(pinned)
     by_slug = {}
     for release in releases:
         if release.get("draft") or not release.get("prerelease"):
@@ -67,7 +80,8 @@ def plan(repo, releases, pinned, keep):
     doomed = []
     for slug in sorted(by_slug):
         newest_first = sorted(by_slug[slug], key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
-        for release in newest_first[keep:]:
+        kept = max(keep, keep_locked) if (repo.lower(), slug) in locked else keep
+        for release in newest_first[kept:]:
             if (repo.lower(), release["tag_name"]) not in pinned:
                 doomed.append(release)
     return doomed
@@ -125,7 +139,7 @@ def repo_pins(repo, token):
     return pins
 
 
-def prune(owner, token, keep, apply, exclude):
+def prune(owner, token, keep, keep_locked, apply, exclude):
     """Plans (and with apply, carries out) the deletions; returns the number of failures."""
     repos = [r for r in paged(f"orgs/{owner}/repos?type=all", token) if not r["archived"] and r["name"] not in exclude]
     # Pins are gathered from every repository first: a lock in one repository protects a snapshot in another.
@@ -138,7 +152,7 @@ def prune(owner, token, keep, apply, exclude):
     failures = total = 0
     for repo in repos:
         name = repo["full_name"]
-        doomed = plan(name, paged(f"repos/{name}/releases", token), pinned, keep)
+        doomed = plan(name, paged(f"repos/{name}/releases", token), pinned, keep, keep_locked)
         if not doomed:
             continue
         total += len(doomed)
@@ -156,7 +170,7 @@ def prune(owner, token, keep, apply, exclude):
             except urllib.error.HTTPError as error:
                 failures += 1
                 print(f"::warning::{name} {tag}: HTTP {error.code}")
-    print(f"{'Deleted' if apply else 'Would delete'} {total - failures} snapshot(s) in total; kept the newest {keep} per slug and every pinned one.")
+    print(f"{'Deleted' if apply else 'Would delete'} {total - failures} snapshot(s) in total; kept the newest {keep} per slug, {keep_locked} per locked framework, and every pinned one.")
     return failures
 
 #endregion
@@ -165,14 +179,18 @@ def prune(owner, token, keep, apply, exclude):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--owner", required=True)
-    parser.add_argument("--keep", type=int, default=5)
+    parser.add_argument("--keep", type=int, default=0, help="snapshots kept per slug")
+    parser.add_argument("--keep-locked", type=int, default=1, help="snapshots kept per slug that a lock pins")
     parser.add_argument("--apply", action="store_true", help="delete; without it only lists what would go")
     parser.add_argument("--exclude", action="append", default=[])
     args = parser.parse_args(argv)
-    if args.keep < 1:
-        parser.error("--keep must be at least 1: the newest snapshot is what the beta channel pins")
+    if args.keep < 0:
+        parser.error("--keep must be 0 or more")
+    if args.keep_locked < 1:
+        parser.error("--keep-locked must be at least 1: a framework's newest snapshot is the beta channel's candidate")
 
-    return 1 if prune(args.owner, os.environ.get("GH_TOKEN", ""), args.keep, args.apply, set(args.exclude)) else 0
+    token = os.environ.get("GH_TOKEN", "")
+    return 1 if prune(args.owner, token, args.keep, args.keep_locked, args.apply, set(args.exclude)) else 0
 
 
 if __name__ == "__main__":

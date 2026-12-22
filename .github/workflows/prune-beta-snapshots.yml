@@ -1,5 +1,5 @@
-# Deletes old beta snapshot prereleases (<slug>-<version>-beta.<commit>) in every Meitou-Modding-Ecosystem repository, keeping the newest
-# few per slug and every snapshot a meitou.lock.json pins (docs/beta-snapshots.md). Production releases and the rolling <slug>-beta are
+# Deletes beta snapshot prereleases (<slug>-<version>-beta.<commit>) in every Meitou-Modding-Ecosystem repository, keeping only the newest
+# of each framework a lock pins and every snapshot a meitou.lock.json pins (docs/beta-snapshots.md). Production releases and the rolling <slug>-beta are
 # never touched. The schedule deletes; a manual run is a dry run unless "apply" is ticked. Needs MEITOU_BOT_APP_ID and MEITOU_BOT_KEY in
 # the Default environment; without them it does nothing. Scheduled runs fire only from the default branch.
 name: Prune beta snapshots
@@ -16,7 +16,7 @@ on:
       keep:
         description: Snapshots to keep per slug
         type: number
-        default: 5
+        default: 0
 
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
-          KEEP: ${{ inputs.keep || 5 }}
+          KEEP: ${{ inputs.keep || 0 }}
         # The engine fork publishes Meitou builds, not mod snapshots.
         run: |
           args=(--owner Meitou-Modding-Ecosystem --exclude MeitouClientSandbox --keep "$KEEP")
