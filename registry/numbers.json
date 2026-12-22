@@ -14,8 +14,8 @@
     { "first": 5100, "mod": "storage", "repo": "Meitou-Modding-Ecosystem/Storage" },
     { "first": 5200, "mod": "open.arms", "repo": "Meitou-Modding-Ecosystem/OpenArms" },
     { "first": 5300, "mod": "house.of.pancakes", "repo": "Meitou-Modding-Ecosystem/Tin-Fists-House-of-Pancakes" },
-    { "first": 5400, "mod": "chocolate.robotics", "repo": "Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion" },
-    { "first": 5500, "mod": "apprenticeship.mod", "repo": "Meitou-Modding-Ecosystem/Apprenticeship" },
+    { "first": 5400, "mod": "apprenticeship.mod", "repo": "Meitou-Modding-Ecosystem/Apprenticeship" },
+    { "first": 5500, "mod": "chocolate.robotics", "repo": "Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion" },
     { "first": 7300, "mod": "fiefdom", "repo": "teppuM/meitou-fiefdom" }
   ]
 }
