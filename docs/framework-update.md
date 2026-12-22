@@ -34,8 +34,11 @@ jobs:
 
 Secrets `app-id`/`app-key` (optional, passed by name, never `secrets: inherit`): the org bot GitHub App (org secrets `MEITOU_BOT_APP_ID`,
 `MEITOU_BOT_KEY`; Contents and Pull requests read/write). With them the PR is opened with the App's token, so the caller's `pull_request`
-CI runs on it, beta's required check counts it and the workflow merges the PR once that run's Development readiness passes. Without them
+CI runs on it, beta's required check counts it and the PR's auto-merge merges it once that run's Development readiness passes. Without them
 the PR (workflow token) gets no `pull_request` CI: the workflow dispatches CI itself and a maintainer merges the PR.
+
+Repository settings > General > Pull Requests: "Allow auto-merge". With it the job ends as soon as the PR is open; without it the job holds
+a runner while CI waits in the org's queue, which with every repository updating at once is most of a move's time.
 
 - `channel: beta` for every dependent: each framework beta merge publishes an immutable snapshot, so a dependent's tests run against it
   within 6 hours and a failing PR reports the break before the framework's production release. `release` (the input's default) moves only on
@@ -63,7 +66,7 @@ the PR (workflow token) gets no `pull_request` CI: the workflow dispatches CI it
 4. Moves `engine` to that commit, builds and tests `test-project` with the strict engine check, then runs the
    [floor check](engine-update.md#floor-check): each floor stays unless a locked framework's floor or RefCheck needs a higher one.
 5. Commits the lock, the widened manifests and the engine pointer to `framework-update/<channel>`, opens or updates one PR into `base`,
-   dispatches CI on it and waits.
+   and turns on its auto-merge (without the bot App or the setting: dispatches CI on it and waits).
 6. Merges it (`merge`, default on) when the run's tests and the CI's Development readiness pass. Without the bot App (Secrets above)
    beta's required check refuses the merge ([policy](branch-policy.md)); the PR then stays open, green, for a maintainer to merge. A failing PR stays open and the run fails.
 
