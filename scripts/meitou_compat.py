@@ -108,14 +108,26 @@ def newest_admitted(full: list[Release], range_text: str) -> Release | None:
     return next((r for r in reversed(full) if satisfies(range_text, r.version)), None)
 
 
-def download(release: Release, cache: Path) -> Path:
-    """The release's Meitou*.dll and 0Harmony.dll, from its win-x64 zip, kept in the cache."""
+DOWNLOAD_TRIES = 3
+
+
+def download(release: Release, cache: Path, fetch=urllib.request.urlretrieve) -> Path:
+    """The release's Meitou*.dll and 0Harmony.dll, from its win-x64 zip, kept in the cache. A failed or broken download (a dropped
+    connection on a ~100 MB zip) is tried again, up to DOWNLOAD_TRIES times."""
     folder = cache / release.label
     if any(folder.glob("Meitou*.dll")):
         return folder
     folder.mkdir(parents=True, exist_ok=True)
     archive = folder / "meitou.zip"
-    urllib.request.urlretrieve(f"{MEITOU}/releases/download/{release.tag}/Meitou-{release.label}-win-x64.zip", archive)
+    url = f"{MEITOU}/releases/download/{release.tag}/Meitou-{release.label}-win-x64.zip"
+    for attempt in range(1, DOWNLOAD_TRIES + 1):
+        try:
+            fetch(url, archive)
+            zipfile.ZipFile(archive).close()
+            break
+        except (OSError, zipfile.BadZipFile):
+            if attempt == DOWNLOAD_TRIES:
+                raise
     with zipfile.ZipFile(archive) as zipped:
         for name in zipped.namelist():
             base = name.rsplit("/", 1)[-1]
@@ -246,6 +258,16 @@ def checks_table(checks: list[Check]) -> list[str]:
     return rows
 
 
+def summary(outcome: dict) -> list[str]:
+    """What the log shows below the table: each issue (the reason for a failing exit code) and each warning."""
+    lines = []
+    if outcome["issues"]:
+        lines += ["", "Needs a person (exit code 1):", *(f"- {line}" for line in outcome["issues"])]
+    if outcome["warnings"]:
+        lines += ["", "Warnings:", *(f"- {line}" for line in outcome["warnings"])]
+    return lines
+
+
 def write(out: Path, root: Path, mods: list[Mod], checks: list[Check], outcome: dict, newest: Release | None,
           releases: list[dict] | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
@@ -330,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     repository = os.environ.get("GITHUB_REPOSITORY")
     releases = GitHub(os.environ.get("GITHUB_TOKEN")).releases(repository) if outcome["lifts"] and repository else []
     write(args.out, root, mods, checks, outcome, newest, releases)
-    print("\n".join(checks_table(checks)))
+    print("\n".join([*checks_table(checks), *summary(outcome)]))
     return 1 if outcome["issues"] else 0
 
 
