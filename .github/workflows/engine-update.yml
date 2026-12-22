@@ -6,14 +6,23 @@
 #   the mod calls; then it rises to the oldest release that has it. Uploads the changed files and the result.
 #   A repository that locks frameworks follows their engine through framework-update, so nothing happens there.
 # - propose (contents, pull-requests and actions: write on the caller's own GITHUB_TOKEN; runs nothing from the caller): commits those files
-#   to engine-update/upstream, opens or updates the PR into the base branch, dispatches the caller's CI on it, waits for it and merges when it
-#   is green and the base branch's rules allow. A failing PR stays open: the new Meitou needs a port. Secrets: only app-id/app-key (the org bot
-#   App), passed by name; callers must not pass secrets: inherit.
+#   to engine-update/upstream, opens or updates the PR into the base branch and turns on its auto-merge, which merges it once beta's required
+#   check passes, so no runner sits waiting for CI. Without the bot App, or where the repository doesn't allow auto-merge, it dispatches CI,
+#   waits for it and merges when green. A failing PR stays open: the new Meitou needs a port. Secrets: only app-id/app-key (the org bot App),
+#   passed by name; callers must not pass secrets: inherit.
 name: Engine update
 
 on:
   workflow_call:
     inputs:
+      framework-repository:
+        description: owner/name of a private framework to build from source (its default branch); needs framework-project and framework-token.
+        type: string
+        default: ''
+      framework-project:
+        description: The framework's .csproj, from its repository root.
+        type: string
+        default: ''
       base:
         description: Branch the engine is moved on and the PR targets.
         type: string
@@ -51,6 +60,9 @@ on:
         description: success or failure of the build, tests and floor check on the new engine.
         value: ${{ jobs.check.outputs.tested }}
     secrets:
+      framework-token:
+        description: Token with Contents read-only on framework-repository. Only its checkout step receives it.
+        required: false
       app-id:
         description: The org bot GitHub App's ID. With app-key, PRs are opened with its token, so they get the caller's pull_request CI.
         required: false
@@ -92,6 +104,27 @@ jobs:
           ref: ${{ inputs.base }}
           submodules: recursive
           persist-credentials: false
+      # A framework in a private repository, built from source instead of a locked release (docs/framework-lock.md "Private framework").
+      - name: Check out the private framework
+        if: inputs.framework-repository != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.framework-repository }}
+          token: ${{ secrets.framework-token }}
+          path: _framework
+          submodules: recursive
+          persist-credentials: false
+      - name: Build against the private framework
+        if: inputs.framework-repository != ''
+        shell: bash
+        env:
+          FRAMEWORK_PROJECT: ${{ inputs.framework-project }}
+        run: |
+          [[ "$FRAMEWORK_PROJECT" =~ ^[A-Za-z0-9_./-]+\.csproj$ && "$FRAMEWORK_PROJECT" != *..* ]] || { echo "invalid framework-project" >&2; exit 1; }
+          [ -f "_framework/$FRAMEWORK_PROJECT" ] || { echo "framework-project not found: $FRAMEWORK_PROJECT" >&2; exit 1; }
+          echo "MeitouFrameworkSources=$GITHUB_WORKSPACE/_framework/$FRAMEWORK_PROJECT" >> "$GITHUB_ENV"
+          # One engine in the build: without this the framework builds and loads its own submodule.
+          echo "MeitouEngineDir=$GITHUB_WORKSPACE/engine/" >> "$GITHUB_ENV"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: TheIvoryDisaster/GutenStructure
@@ -258,8 +291,34 @@ jobs:
             gh label create needs-release --color D93F0B --description "Merged changes only reach players with a release" --force
             gh pr edit "$number" --add-label needs-release
           fi
-      - name: Run the caller's CI on the update
+      # With the bot's token the PR's own pull_request CI is what beta's required check counts, so GitHub's auto-merge merges it once that
+      # passes and no runner is held while CI queues. Without the bot, or where the repository doesn't allow auto-merge, the job waits.
+      - name: Queue the merge
+        id: auto
         if: steps.commit.outputs.pushed == 'true'
+        env:
+          NUMBER: ${{ steps.pr.outputs.number }}
+          TESTED: ${{ needs.check.outputs.tested }}
+        run: |
+          if [ "$TESTED" != success ]; then
+            gh pr merge "$NUMBER" --disable-auto 2>/dev/null || true
+            echo "The new Meitou needs a port: PR #$NUMBER stays open (tests: $TESTED)." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$MERGE" != true ]; then
+            [ "$HAS_APP" = true ] || gh workflow run "$CI_WORKFLOW" --ref "$BRANCH"
+            echo "PR #$NUMBER: merge is off." >> "$GITHUB_STEP_SUMMARY"
+            echo "queued=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HAS_APP" = true ] && gh pr merge "$NUMBER" --auto --merge --delete-branch; then
+            echo "PR #$NUMBER merges by itself once beta's required checks pass; a red check leaves it open (the new Meitou needs a port)." >> "$GITHUB_STEP_SUMMARY"
+            echo "queued=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "queued=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run the caller's CI on the update
+        if: steps.auto.outputs.queued == 'false'
         id: ci
         env:
           SHA: ${{ steps.commit.outputs.sha }}
@@ -279,20 +338,14 @@ jobs:
           [ -n "$result" ] || result=$(gh run view "$run" --json conclusion --jq .conclusion)
           echo "result=$result" >> "$GITHUB_OUTPUT"
       - name: Merge or report
+        if: steps.auto.outputs.queued == 'false'
         env:
           NUMBER: ${{ steps.pr.outputs.number }}
-          TESTED: ${{ needs.check.outputs.tested }}
           CI_RESULT: ${{ steps.ci.outputs.result }}
-          PUSHED: ${{ steps.commit.outputs.pushed }}
         run: |
-          [ "$PUSHED" = true ] || exit 0
-          if [ "$TESTED" != success ] || [ "$CI_RESULT" != success ]; then
-            echo "PR #$NUMBER stays open: the new Meitou needs a port (tests: $TESTED, CI: ${CI_RESULT:-not run})." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CI_RESULT" != success ]; then
+            echo "The new Meitou needs a port: PR #$NUMBER stays open (CI: ${CI_RESULT:-not run})." >> "$GITHUB_STEP_SUMMARY"
             exit 1
-          fi
-          if [ "$MERGE" != true ]; then
-            echo "PR #$NUMBER is green; merge is off." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
           fi
           if gh pr merge "$NUMBER" --merge --delete-branch; then
             echo "Merged PR #$NUMBER." >> "$GITHUB_STEP_SUMMARY"
