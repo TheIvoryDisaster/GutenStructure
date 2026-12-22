@@ -61,9 +61,27 @@ class PlanTests(unittest.TestCase):
         pinned = {("someone/else", "animal-behaviors-0.2.5-beta.0000000")}
         self.assertEqual(len(pbs.plan(REPO, snapshots("animal-behaviors", 3), pinned, 2)), 1)
 
-    def test_keep_below_one_is_refused(self):
+    def test_keep_none_deletes_every_unpinned_snapshot(self):
+        self.assertEqual(len(pbs.plan(REPO, snapshots("storage", 4), set(), 0)), 4)
+
+    def test_a_locked_framework_keeps_its_newest_for_framework_update(self):
+        pinned = {(REPO.lower(), "animal-behaviors-0.2.5-beta.0000000")}
+        doomed = pbs.plan(REPO, snapshots("animal-behaviors", 4) + snapshots("other", 2), pinned, 0)
+        self.assertEqual(
+            [r["tag_name"] for r in doomed],
+            ["animal-behaviors-0.2.5-beta.0000002", "animal-behaviors-0.2.5-beta.0000001", "other-0.2.5-beta.0000001", "other-0.2.5-beta.0000000"],
+        )
+
+    def test_a_production_pin_marks_its_framework_too(self):
+        pinned = {(REPO.lower(), "animal-behaviors-v0.2.4")}
+        doomed = pbs.plan(REPO, snapshots("animal-behaviors", 3), pinned, 0)
+        self.assertEqual([r["tag_name"] for r in doomed], [f"animal-behaviors-0.2.5-beta.{n:07x}" for n in (1, 0)])
+
+    def test_keep_locked_below_one_is_refused(self):
         with self.assertRaises(SystemExit):
-            pbs.main(["--owner", "x", "--keep", "0"])
+            pbs.main(["--owner", "x", "--keep-locked", "0"])
+        with self.assertRaises(SystemExit):
+            pbs.main(["--owner", "x", "--keep", "-1"])
 
 
 if __name__ == "__main__":
