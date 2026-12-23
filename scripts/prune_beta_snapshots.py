@@ -170,7 +170,7 @@ def prune(owner, token, keep, keep_locked, apply, exclude):
     for repo, tag in sorted(pinned):
         print(f"Pinned: {repo} {tag}")
 
-    failures = total = 0
+    failures = total = deleted = 0
     for repo in repos:
         name = repo["full_name"]
         doomed = plan(name, paged(f"repos/{name}/releases", token), pinned, keep, keep_locked)
@@ -187,7 +187,15 @@ def prune(owner, token, keep, keep_locked, apply, exclude):
                 delete(f"repos/{name}/releases/{release['id']}", token)
                 delete(f"repos/{name}/git/refs/tags/{urllib.parse.quote(tag, safe='')}", token)
                 print(f"  deleted {tag}")
+                deleted += 1
                 time.sleep(PAUSE)
+            except urllib.error.HTTPError as error:
+                if error.code == 401:
+                    # The App token lasts an hour: stop here, the next run goes on where this one ended.
+                    print(f"::warning::The token expired after {deleted} deletion(s); the next run deletes the rest.")
+                    return failures + 1
+                failures += 1
+                print(f"::warning::{name} {tag}: {error}")
             except OSError as error:
                 failures += 1
                 print(f"::warning::{name} {tag}: {error}")
