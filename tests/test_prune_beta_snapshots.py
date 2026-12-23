@@ -87,6 +87,28 @@ class PlanTests(unittest.TestCase):
             pbs.main(["--owner", "x", "--keep", "-1"])
 
 
+class ExpiryTests(unittest.TestCase):
+    def test_an_expired_token_stops_the_run(self):
+        calls = []
+
+        def request(path, token, method=None):
+            if method == "DELETE":
+                calls.append(path)
+                raise urllib.error.HTTPError("u", 401, "Unauthorized", None, None)
+            return None
+
+        repos = [{"full_name": REPO, "name": "AnimalBehaviors", "archived": False, "default_branch": "beta"}]
+        releases = snapshots("storage", 3)
+        paged = lambda path, token: repos if path.startswith("orgs/") else releases if "releases" in path else []
+        saved = pbs.request, pbs.paged
+        pbs.request, pbs.paged = request, paged
+        try:
+            self.assertEqual(pbs.prune("o", "t", 0, 1, True, set()), 1)
+        finally:
+            pbs.request, pbs.paged = saved
+        self.assertEqual(len(calls), 1)
+
+
 class RequestTests(unittest.TestCase):
     def setUp(self):
         self.calls = 0
