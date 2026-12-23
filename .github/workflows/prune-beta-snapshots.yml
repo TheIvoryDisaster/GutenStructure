@@ -29,7 +29,7 @@ jobs:
   prune:
     environment: Default
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       HAS_APP: ${{ secrets.MEITOU_BOT_APP_ID != '' && secrets.MEITOU_BOT_KEY != '' }}
     steps:
