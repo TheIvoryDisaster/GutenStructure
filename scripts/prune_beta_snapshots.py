@@ -28,6 +28,9 @@ LOCK_FILE = "meitou.lock.json"
 LOCK_BRANCHES = ("beta", "main", "release")
 # Seconds between deletions (two write requests each): stays under GitHub's limit of about 80 content-changing requests a minute.
 PAUSE = 1.6
+# Attempts per request, and the seconds before the first retry (doubled, then tripled) when the connection drops.
+RETRIES = 3
+RETRY_PAUSE = 5
 
 
 #region Plan
@@ -97,9 +100,27 @@ def request(path, token, method=None):
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(API + path, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=60) as response:
-        data = response.read()
-        return json.loads(data) if data else None
+    for attempt in range(RETRIES):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as response:
+                data = response.read()
+                return json.loads(data) if data else None
+        except urllib.error.HTTPError:
+            raise
+        except OSError:
+            # A dropped connection (GitHub closes some mid-run): wait and send it again.
+            if attempt == RETRIES - 1:
+                raise
+            time.sleep(RETRY_PAUSE * (attempt + 1))
+
+
+def delete(path, token):
+    """Deletes one release or tag ref; one already gone (a retried deletion went through after all) counts as deleted."""
+    try:
+        request(path, token, "DELETE")
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
 
 
 def paged(path, token):
@@ -163,13 +184,13 @@ def prune(owner, token, keep, keep_locked, apply, exclude):
                 print(f"  {tag}")
                 continue
             try:
-                request(f"repos/{name}/releases/{release['id']}", token, "DELETE")
-                request(f"repos/{name}/git/refs/tags/{urllib.parse.quote(tag, safe='')}", token, "DELETE")
+                delete(f"repos/{name}/releases/{release['id']}", token)
+                delete(f"repos/{name}/git/refs/tags/{urllib.parse.quote(tag, safe='')}", token)
                 print(f"  deleted {tag}")
                 time.sleep(PAUSE)
-            except urllib.error.HTTPError as error:
+            except OSError as error:
                 failures += 1
-                print(f"::warning::{name} {tag}: HTTP {error.code}")
+                print(f"::warning::{name} {tag}: {error}")
     print(f"{'Deleted' if apply else 'Would delete'} {total - failures} snapshot(s) in total; kept the newest {keep} per slug, {keep_locked} per locked framework, and every pinned one.")
     return failures
 
