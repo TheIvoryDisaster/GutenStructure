@@ -1,4 +1,7 @@
+import http.client
+import io
 import json
+import urllib.error
 import unittest
 
 from scripts import prune_beta_snapshots as pbs
@@ -82,6 +85,49 @@ class PlanTests(unittest.TestCase):
             pbs.main(["--owner", "x", "--keep-locked", "0"])
         with self.assertRaises(SystemExit):
             pbs.main(["--owner", "x", "--keep", "-1"])
+
+
+class RequestTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = 0
+        self._urlopen, self._sleep = pbs.urllib.request.urlopen, pbs.time.sleep
+        pbs.time.sleep = lambda seconds: None
+
+    def tearDown(self):
+        pbs.urllib.request.urlopen, pbs.time.sleep = self._urlopen, self._sleep
+
+    def fail(self, error, then=None):
+        def urlopen(req, timeout):
+            self.calls += 1
+            if then is None or self.calls == 1:
+                raise error
+            return then
+        pbs.urllib.request.urlopen = urlopen
+
+    def test_a_dropped_connection_is_retried(self):
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+        self.fail(http.client.RemoteDisconnected("closed"), Response(b"{}"))
+        self.assertEqual(pbs.request("x", "t"), {})
+        self.assertEqual(self.calls, 2)
+
+    def test_a_connection_that_keeps_dropping_gives_up(self):
+        self.fail(http.client.RemoteDisconnected("closed"))
+        with self.assertRaises(OSError):
+            pbs.request("x", "t")
+        self.assertEqual(self.calls, pbs.RETRIES)
+
+    def test_an_http_error_is_not_retried(self):
+        self.fail(urllib.error.HTTPError("u", 500, "boom", None, None))
+        with self.assertRaises(urllib.error.HTTPError):
+            pbs.request("x", "t")
+        self.assertEqual(self.calls, 1)
+
+    def test_deleting_something_already_gone_succeeds(self):
+        self.fail(urllib.error.HTTPError("u", 404, "gone", None, None))
+        pbs.delete("x", "t")
 
 
 if __name__ == "__main__":
