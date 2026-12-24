@@ -131,8 +131,8 @@ function ConvertFrom-CronExpression {
         Days        = ConvertFrom-CronField -Text $fields[2] -Min 1 -Max 31 -FieldName 'day-of-month'
         Months      = ConvertFrom-CronField -Text $fields[3] -Min 1 -Max 12 -Names $script:MonthNames -FieldName 'month'
         Weekdays    = $weekdays
-        AnyDay      = ($fields[2] -eq '*')
-        AnyWeekday  = ($fields[4] -eq '*')
+        AnyDay      = $fields[2].StartsWith('*')
+        AnyWeekday  = $fields[4].StartsWith('*')
     }
 }
 
@@ -144,10 +144,9 @@ function Test-CronDay {
     $dayMatches = $Cron.Days -contains $Date.Day
     $weekdayMatches = $Cron.Weekdays -contains [int]$Date.DayOfWeek
 
-    # Standard cron rule: when both day fields are restricted, a day matching either one runs.
-    if ($Cron.AnyDay -and $Cron.AnyWeekday) { return $true }
-    if ($Cron.AnyDay) { return $weekdayMatches }
-    if ($Cron.AnyWeekday) { return $dayMatches }
+    # Standard cron rule (Vixie, cronie): a day field starting with * leaves the day to both fields together (a bare * matches every day);
+    # when neither does, a day matching either one runs.
+    if ($Cron.AnyDay -or $Cron.AnyWeekday) { return ($dayMatches -and $weekdayMatches) }
     return ($dayMatches -or $weekdayMatches)
 }
 
@@ -347,7 +346,8 @@ function Expand-ReleaseZip {
             $target = [System.IO.Path]::GetFullPath((Join-Path $root $entry.FullName))
             if (-not $target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { throw "Unsafe path in ZIP: $($entry.FullName)" }
 
-            if ($entry.FullName.EndsWith('/')) {
+            # Windows PowerShell's Compress-Archive and .NET's ZipFile.CreateFromDirectory end folder entries with a backslash.
+            if ($entry.FullName.Replace('\', '/').EndsWith('/')) {
                 [void](New-Item -ItemType Directory -Path $target -Force)
                 continue
             }
@@ -604,14 +604,23 @@ function Read-JsonFile {
     param([string]$Path, $Default)
 
     if (-not (Test-Path $Path)) { return $Default }
-    return (Get-Content $Path -Raw | ConvertFrom-Json)
+    $text = Get-Content $Path -Raw
+    if ([string]::IsNullOrWhiteSpace($text)) { return $Default }
+    $value = $text | ConvertFrom-Json
+    if ($null -eq $value) { return $Default }
+    return $value
 }
 
 function Write-JsonFile {
     param([string]$Path, $Value)
 
     [void](New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force)
-    $Value | ConvertTo-Json -Depth 8 | Set-Content -Path $Path -Encoding UTF8
+
+    # Set-Content empties a file before it writes: written beside it and swapped in, the file is always the old or the new one whole.
+    $temporary = "$Path.tmp"
+    $Value | ConvertTo-Json -Depth 8 | Set-Content -Path $temporary -Encoding UTF8
+    if (Test-Path $Path) { [System.IO.File]::Replace($temporary, $Path, $null) }
+    else { [System.IO.File]::Move($temporary, $Path) }
 }
 
 function Get-WatcherConfig {

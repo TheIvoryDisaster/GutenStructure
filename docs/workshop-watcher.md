@@ -109,7 +109,7 @@ Five fields separated by spaces:
 | month | `1`-`12` or `JAN`-`DEC` |
 | day of week | `0`-`7` (`0` and `7` are Sunday) or `SUN`-`SAT` |
 
-In any field: `*` every value, `5` one value, `1-5` a range, `1,15` a list, `*/6` every 6th value, `9-17/2` every 2nd value in a range. When both day of month and day of week are set, a day matching either one runs, as in standard cron. Shortcuts: `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`.
+In any field: `*` every value, `5` one value, `1-5` a range, `1,15` a list, `*/6` every 6th value, `9-17/2` every 2nd value in a range. When both day of month and day of week are set and neither starts with `*`, a day matching either one runs; otherwise a day must match both (`0 9 */2 * 1` is odd days that are Mondays), as in standard cron. Shortcuts: `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`.
 
 | Expression | Runs |
 | --- | --- |
