@@ -619,7 +619,7 @@ function Write-JsonFile {
     # Set-Content empties a file before it writes: written beside it and swapped in, the file is always the old or the new one whole.
     $temporary = "$Path.tmp"
     $Value | ConvertTo-Json -Depth 8 | Set-Content -Path $temporary -Encoding UTF8
-    if (Test-Path $Path) { [System.IO.File]::Replace($temporary, $Path, $null) }
+    if (Test-Path $Path) { [System.IO.File]::Replace($temporary, $Path, [NullString]::Value) }
     else { [System.IO.File]::Move($temporary, $Path) }
 }
 
