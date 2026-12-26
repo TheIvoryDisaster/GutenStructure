@@ -7,7 +7,7 @@ TARGETS = (ROOT / "msbuild" / "Meitou.Localisation.targets").read_text(encoding=
 SOURCE = (ROOT / "msbuild" / "Localisation" / "ModText.cs").read_text(encoding="utf-8")
 TESTS = (ROOT / "msbuild" / "Localisation" / "ModTextTests.cs").read_text(encoding="utf-8")
 WHATS_NEW = (ROOT / "msbuild" / "WhatsNew" / "WhatsNew.cs").read_text(encoding="utf-8")
-KENSHI = ["de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "zh_CN"]
+KENSHI = ["de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "uk_UA", "zh_CN"]
 
 
 def languages(text):

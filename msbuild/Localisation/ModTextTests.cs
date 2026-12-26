@@ -28,7 +28,7 @@ public sealed partial class ModTextTests
     /// <summary>
     /// The Kenshi languages (ModText.Languages).
     /// </summary>
-    static readonly string[] Languages = ["de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "zh_CN"];
+    static readonly string[] Languages = ["de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "uk_UA", "zh_CN"];
 
     /// <summary>
     /// The mod assemblies in the test output that carry catalogues and are built from this repository (a framework the lock downloads is

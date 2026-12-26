@@ -19,9 +19,10 @@ internal static class ModText
     public const string ResourcePrefix = "GutenStructure.Locale.";
 
     /// <summary>
-    /// The languages Kenshi ships besides English, by the codes of its <c>locale</c> folder; every mod keeps a catalogue for each.
+    /// The languages Kenshi ships besides English, by the codes of its <c>locale</c> folder, and Ukrainian, which Meitou adds; every mod
+    /// keeps a catalogue for each.
     /// </summary>
-    public static readonly string[] Languages = ["de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "zh_CN"];
+    public static readonly string[] Languages = ["de_DE", "es_ES", "fr_FR", "it_IT", "ja_JP", "ko_KR", "pt_BR", "ru_RU", "uk_UA", "zh_CN"];
 
     /// <summary>
     /// The catalogues read so far, by the language asked for.
