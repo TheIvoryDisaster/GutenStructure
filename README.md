@@ -28,6 +28,7 @@ Mod repositories consume framework releases through `meitou.lock.json` and `msbu
 - [Beta snapshot pruning](docs/beta-snapshots.md): beta snapshot prereleases deleted daily, pinned ones and each locked framework's newest kept
 - [Mod number blocks](docs/numbers.md): each mod's 100-number block for task types and dialogue codes
 - [Workshop Watcher](docs/workshop-watcher.md): authors' own PCs upload new GitHub releases to the Steam Workshop
+- [Nexus Mods uploads](docs/nexus-mods.md): each release's zip added to a mod's Nexus page, opt-in per repository with its author's key
 - [Kenshi commands](docs/kenshi-commands.md): PowerShell commands that publish, update and start mods on an author's PC
 - [Terraform module](terraform/README.md)
 
