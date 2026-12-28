@@ -61,7 +61,7 @@
     }
   ],
   "reconcile_future_public_repositories": true,
-  "policy_version": 6,
+  "policy_version": 7,
   "release_bypass_team": "release-debugger",
   "codeowner_self_merge_team": "super-maintainers",
   "branch_policy": "sandbox-development-and-upstream-production"

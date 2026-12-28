@@ -1,5 +1,5 @@
 import unittest
-from scripts.release_gate import check, validate_rules
+from scripts.release_gate import check, validate_rules, needs_approval, MissingResource
 
 
 class ReleaseGateTests(unittest.TestCase):
@@ -7,13 +7,23 @@ class ReleaseGateTests(unittest.TestCase):
         return {"type": "pull_request", "ruleset_id": 1,
                 "parameters": {"required_approving_review_count": count, "require_code_owner_review": owner}}
 
-    def test_requires_one_approval_including_owner(self):
+    def test_requires_one_approval_code_owner_or_not(self):
         good = lambda _: {"enforcement": "active", "bypass_actors": []}
         validate_rules([self.rule()], good)
         validate_rules([self.rule(1)], good)
-        for rules in [[], [self.rule(0)], [self.rule(owner=False)]]:
+        validate_rules([self.rule(1, owner=False)], good)
+        for rules in [[], [self.rule(0)]]:
             with self.assertRaises(RuntimeError):
                 validate_rules(rules, good)
+
+    def test_repository_without_codeowners_needs_only_an_enforced_pr(self):
+        good = lambda _: {"enforcement": "active", "bypass_actors": []}
+        validate_rules([self.rule(0, owner=False)], good, approvals=0)
+        with self.assertRaises(RuntimeError):
+            validate_rules([], good, approvals=0)
+        with self.assertRaises(RuntimeError):
+            validate_rules([self.rule(0)], lambda _: {"enforcement": "active", "bypass_actors": [{"actor_type": "RepositoryRole"}]},
+                           approvals=0)
 
     def test_stable_rule_allows_only_the_release_team_bypass(self):
         team = {"actor_type": "Team", "actor_id": 20828147, "bypass_mode": "pull_request"}
@@ -58,44 +68,47 @@ if __name__ == "__main__":
 
 
 class FutureRepositoryGateTests(unittest.TestCase):
-    def test_new_org_repository_uses_immutable_owner_identity_and_native_codeowners(self):
-        import base64
-        repository = "Meitou-Modding-Ecosystem/NewMod"
-        rule = {"type": "pull_request", "ruleset_id": 1,
-                "parameters": {"required_approving_review_count": 2, "require_code_owner_review": True}}
+    repository = "Meitou-Modding-Ecosystem/NewMod"
+
+    def api(self, owners, count, owner_id=357134506):
+        """A repository whose release branch has CODEOWNERS when <owners>, and whose release rule asks <count> approvals."""
+        rule = {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": count}}
         def api(path):
-            if path == "repos/" + repository:
-                return {"owner": {"id": 357134506}}
-            if "/branches/" in path and "/rules/" not in path:
-                return {"commit": {"sha": "approved"}}
-            if "/contents/" in path:
-                return {"content": base64.b64encode(b"* @Meitou-Modding-Ecosystem/maintainers\n").decode()}
-            if "/codeowners/errors" in path:
-                return {"errors": []}
+            if path == "repos/" + self.repository:
+                return {"owner": {"id": owner_id}, "default_branch": "beta"}
             if "/rules/branches/" in path:
                 return [rule]
-            return {"enforcement": "active", "bypass_actors": []}
-        check(api, repository, "refs/heads/release", "approved")
-        def wrong_owner(path):
-            if path == "repos/" + repository:
-                return {"owner": {"id": 1}}
-            return api(path)
-        with self.assertRaises(RuntimeError):
-            check(wrong_owner, repository, "refs/heads/release", "approved")
-
-    def test_invalid_or_partial_codeowner_coverage_blocks_release(self):
-        import base64
-        for text, errors in [("/src/ @owner", []), ("* @unknown", [{"kind": "Invalid owner"}])]:
-            def api(path):
-                if path == "repos/Meitou-Modding-Ecosystem/NewMod":
-                    return {"owner": {"id": 357134506}}
-                if "/contents/" in path:
-                    return {"content": base64.b64encode(text.encode()).decode()}
-                if "/codeowners/errors" in path:
-                    return {"errors": errors}
+            if "/branches/" in path:
                 return {"commit": {"sha": "approved"}}
-            with self.assertRaises(RuntimeError):
-                check(api, "Meitou-Modding-Ecosystem/NewMod", "refs/heads/release", "approved")
+            if "/contents/" in path:
+                if owners and "ref=release" in path and ".github/" in path:
+                    return {"content": ""}
+                raise MissingResource(path)
+            return {"enforcement": "active", "bypass_actors": []}
+        return api
+
+    def test_codeowners_marks_a_repository_that_needs_one_approval(self):
+        check(self.api(True, 1), self.repository, "refs/heads/release", "approved")
+        with self.assertRaises(RuntimeError):
+            check(self.api(True, 0), self.repository, "refs/heads/release", "approved")
+
+    def test_repository_without_codeowners_releases_with_no_approval(self):
+        check(self.api(False, 0), self.repository, "refs/heads/release", "approved")
+
+    def test_owner_identity_is_immutable(self):
+        with self.assertRaises(RuntimeError):
+            check(self.api(False, 0, owner_id=1), self.repository, "refs/heads/release", "approved")
+
+    def test_marker_is_read_from_release_then_the_default_branch(self):
+        seen = []
+        def fetch(path):
+            seen.append(path)
+            if path.endswith("/branches/release"):
+                return None
+            return {} if path.endswith("CODEOWNERS?ref=master") else None
+        self.assertTrue(needs_approval(fetch, "Meitou-Modding-Ecosystem/X", "master"))
+        self.assertFalse(needs_approval(lambda path: {} if path.endswith("/branches/release") else None,
+                                        "Meitou-Modding-Ecosystem/X", "master"))
 
 
 class PersonalGateExceptionTests(unittest.TestCase):
