@@ -36,8 +36,11 @@ every merge checks for a newer Meitou. A repository with only `main` uses `main`
 
 Secrets `app-id`/`app-key` (optional, passed by name, never `secrets: inherit`): the org bot GitHub App (org secrets `MEITOU_BOT_APP_ID`,
 `MEITOU_BOT_KEY`; Contents and Pull requests read/write). With them the PR is opened with the App's token, so the caller's `pull_request`
-CI runs on it, beta's required check counts it and the workflow merges the PR once that run's Development readiness passes. Without them
+CI runs on it, beta's required check counts it and the PR's auto-merge merges it once that run's Development readiness passes. Without them
 the PR (workflow token) gets no `pull_request` CI: the workflow dispatches CI itself and a maintainer merges the PR.
+
+Repository settings > General > Pull Requests: "Allow auto-merge". With it the job ends as soon as the PR is open; without it the job holds
+a runner while CI waits in the org's queue, which with every repository updating at once is most of a move's time.
 
 Inputs: `base` (default `beta`), `ci-workflow` (default `ci.yml`, must accept `workflow_dispatch`), `test-project` (default `.`), `merge`
 (default `true`), `bump-only` (space-separated package folders; see below), `tools-ref` (the same commit as the `uses:` pin),
@@ -52,8 +55,8 @@ Inputs: `base` (default `beta`), `ci-workflow` (default `ci.yml`, must accept `w
 - Otherwise moves the `engine` submodule to the tag's commit and adds `-p:ApiCompatValidateAssemblies=false` to `Directory.Build.rsp`
   when it lacks it. The floors stay ([versioning](versioning.md), "`gameVersion`").
 - Builds and tests on the new engine, runs the floor check below, commits to `engine-update/upstream`, opens `Meitou: Move engine to
-  <tag>` (labelled `needs-release` when a floor rose), waits for the caller's CI and merges when its Development readiness passes (with the
-  bot App; see Secrets above).
+  <tag>` (labelled `needs-release` when a floor rose) and turns on its auto-merge, so it merges once the caller's CI passes Development
+  readiness (with the bot App; see Secrets above).
 - A red PR stays open: the new Meitou broke something. Port it in that PR (skill `meitou-engine-release`).
 
 ## Floor check

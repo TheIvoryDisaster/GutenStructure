@@ -25,8 +25,10 @@ Mod repositories consume framework releases through `meitou.lock.json` and `msbu
 - [Cost assumptions](docs/costs.md)
 - [Daily PR digest](docs/pr-digest.md)
 - [Promotion descriptions](docs/promotion-description.md)
+- [Beta snapshot pruning](docs/beta-snapshots.md): beta snapshot prereleases deleted daily, pinned ones and each locked framework's newest kept
 - [Mod number blocks](docs/numbers.md): each mod's 100-number block for task types and dialogue codes
 - [Workshop Watcher](docs/workshop-watcher.md): authors' own PCs upload new GitHub releases to the Steam Workshop
+- [Kenshi commands](docs/kenshi-commands.md): PowerShell commands that publish, update and start mods on an author's PC
 - [Terraform module](terraform/README.md)
 
 Publishing is intentionally unavailable until centrally enforced identity and quota checks exist. The Terraform module creates storage containers and retention rules on a **dedicated** storage account; it does not grant workload access or adopt the existing shared account.
@@ -43,13 +45,13 @@ Agent instructions: [onboard-repository skill](.agents/skills/onboard-repository
 
 1. Inspect the repository's instructions, SDK/engine dependencies, existing tests and packaging requirements. Record actual coverage in the build inventory.
 2. Add a small caller for the appropriate reusable build workflow. Pin it to a reviewed GutenStructure **release-branch commit SHA**, use read-only permissions, and run it on development and `release` PRs/pushes. Add a final `Release readiness` check that fails if any required dependency fails or is skipped.
-3. Seed `release` from a known stable commit and provide a valid CODEOWNERS fallback covering all paths. Preserve repository-specific owners; native CODEOWNERS determines who can satisfy ownership review as maintainers change.
+3. Seed `release` from a known stable commit. Add a CODEOWNERS file only to a collaborative repo: its presence on `release` makes main/release need one approval ([branch policy](docs/branch-policy.md)).
 4. Preview/apply the protection plan using **Configure release branch protections**, environment **Default**. Current/future public repository reconciliation needs the Meitou-owned administration token to cover All repositories. New repositories receive no Azure permissions automatically.
 5. Promote changes through a PR to `release`. Production workflows must pass the central release gate; production tags point at the current release head. Nightlies stay separate. Promote central workflow upgrades through GutenStructure release before updating callers.
 6. Add tracking issues to `backlog/project.json`; preview then apply **Synchronize Meitou project**. The Projects token is stored in the **Default environment**, not exposed to build jobs.
 7. Enable private Azure artifacts only after the separate broker policy, reader identity, quota checks and reviewed Terraform plan are ready. The current private-artifact audience is **TheIvoryDisaster**.
 
-**Approvals (permanent revision 5):** ordinary branches are unprotected. Beta requires a PR and passing CI, with review-only PR bypass for super-maintainers, including self-merges. Main/release require one independent super-maintainers approval plus CI; the owner's `release-debugger` team may bypass that approval through a PR. GitHub Actions has no review bypass. This applies to all org repos, including Husbandry; native team review replaces CODEOWNERS-dependent approvals and the custom App pilot. See [branch policy](docs/branch-policy.md).
+**Approvals (revision 7):** ordinary branches are unprotected. Beta, main and release require a PR and passing CI with zero approvals; in a repo with a CODEOWNERS file on `release`, main/release need one approval from any other writer, which the owner's `release-debugger` team may bypass through a PR. GitHub Actions has no review bypass. See [branch policy](docs/branch-policy.md).
 
 **GutenStructure exception:** `main`, `beta` and `release` require PRs and passing CI with **zero required reviewers** and no mandatory code-owner review. Agents may validate and merge routine changes through conceptually grouped PRs. Changes requiring your personal testing must target `beta` and wait for your feedback before promotion to `main` or `release`. You remain the sole administrator; no co-owner is required.
 

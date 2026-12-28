@@ -66,6 +66,7 @@ $Watcher = "$env:LOCALAPPDATA\WorkshopWatcher\WorkshopWatcher.ps1"
 | Show settings, next run and recent log | `powershell -ExecutionPolicy Bypass -File $Watcher status` |
 | Check now and upload anything new | `powershell -ExecutionPolicy Bypass -File $Watcher run` |
 | Check and verify without uploading | `powershell -ExecutionPolicy Bypass -File $Watcher run -DryRun` |
+| Upload the newest release again, e.g. to send a new description (one item with `-ItemId`) | `powershell -ExecutionPolicy Bypass -File $Watcher run -Force -ItemId <item ID>` |
 | Sign in to Steam again | `powershell -ExecutionPolicy Bypass -File $Watcher login` |
 | Watch another mod | `powershell -ExecutionPolicy Bypass -File $Watcher add-item -Repo owner/name -AppId 233860 -ItemId 1234567890` |
 | Stop watching a mod | `powershell -ExecutionPolicy Bypass -File $Watcher remove-item -Repo owner/name` |
@@ -108,7 +109,7 @@ Five fields separated by spaces:
 | month | `1`-`12` or `JAN`-`DEC` |
 | day of week | `0`-`7` (`0` and `7` are Sunday) or `SUN`-`SAT` |
 
-In any field: `*` every value, `5` one value, `1-5` a range, `1,15` a list, `*/6` every 6th value, `9-17/2` every 2nd value in a range. When both day of month and day of week are set, a day matching either one runs, as in standard cron. Shortcuts: `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`.
+In any field: `*` every value, `5` one value, `1-5` a range, `1,15` a list, `*/6` every 6th value, `9-17/2` every 2nd value in a range. When both day of month and day of week are set and neither starts with `*`, a day matching either one runs; otherwise a day must match both (`0 9 */2 * 1` is odd days that are Mondays), as in standard cron. Shortcuts: `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`.
 
 | Expression | Runs |
 | --- | --- |
@@ -127,8 +128,8 @@ To write one: start from `* * * * *` (every minute), set the minute and then the
 2. For each watched mod, reads the repository's releases (up to 500) and takes the newest published one with an asset matching the mod's `-Asset` pattern (skipping drafts, and prereleases unless `-Prereleases`), so a repository releasing several mods can feed one item per mod. Nothing happens if it was already uploaded.
 3. Downloads the one asset matching the pattern, and checks its SHA-256 against GitHub's asset digest and the `.sha256` asset when present; the two must agree.
 4. Unpacks it into a temporary folder, refusing any path that would land outside it.
-5. Runs steamcmd with the saved login to update the item, using the release title and link as the change note. The description:
-   - From the repository when it has `docs/workshop/<item ID>.txt`, else `docs/workshop/description.txt` (a repository with one item), at the release's tag: Steam BBCode, no double quotes or backslashes, at most 8000 characters.
+5. Runs steamcmd with the saved login to update the item. The change note is the release title, then for a Meitou mod the versions its `gameVersion` admits, then the link: `Husbandry 0.11.33 for Meitou 0.24.0 or newer https://github.com/...`. The description:
+   - From the repository when it has `docs/workshop/<item ID>.txt`, else `docs/workshop/<mod folder>.txt` (the ZIP's top folder; for a repository releasing several mods), else `docs/workshop/description.txt` (a repository with one item), each also as `.bbcode`, at the release's tag, or on the default branch when the tag has none: Steam BBCode, no double quotes or backslashes, at most 8000 characters.
    - Otherwise, for a Meitou mod, the item's current description read from Steam's public Web API (not for private or friends-only items).
    - For a Meitou mod (a `meitou.json` at the ZIP's root), the first line starting `Requires MeitouClient` is set to the `gameVersion` floor (and cap, if any), for example `Requires MeitouClient 0.27.1 or newer.`, and added at the top when there is none. Leave that line out of a repository file.
    - A description steamcmd can't carry (a double quote, a backslash, over 8000 characters) is left as it is on Steam, with a line in `watcher.log`.

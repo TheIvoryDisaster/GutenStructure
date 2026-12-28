@@ -23,6 +23,9 @@ Describe 'cron schedules' {
         @{ expression = '0 0 29 2 *'; after = '2026-11-18 08:00'; expected = '2028-02-29 00:00' }
         @{ expression = '@daily'; after = '2026-11-18 08:00'; expected = '2026-11-19 00:00' }
         @{ expression = '0 9-17/4 * * *'; after = '2026-11-18 09:30'; expected = '2026-11-18 13:00' }
+        # A day field starting with * counts as unrestricted for the either-day rule, as in cronie: odd days that are Mondays.
+        @{ expression = '0 9 */2 * 1'; after = '2026-11-18 08:00'; expected = '2026-11-23 09:00' }
+        @{ expression = '0 9 1 * */2'; after = '2026-11-18 08:00'; expected = '2026-12-01 09:00' }
     ) {
         $next = Get-NextCronTime -Expression $expression -After ([datetime]$after)
         $next | Should -Be ([datetime]$expected)
@@ -178,6 +181,30 @@ Describe 'package staging' {
         }
     }
 
+    It 'extracts folder entries written with backslashes as folders' {
+        $work = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work | Out-Null
+        try {
+            Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+            $zipPath = Join-Path $work 'mod.zip'
+            $zip = [System.IO.Compression.ZipFile]::Open($zipPath, 'Create')
+            [void]$zip.CreateEntry('MyMod\')
+            $writer = New-Object System.IO.StreamWriter($zip.CreateEntry('MyMod\a.dds').Open())
+            $writer.Write('dds')
+            $writer.Dispose()
+            [void]$zip.CreateEntry('MyMod\textures\empty\')
+            $zip.Dispose()
+
+            $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $work 'content')
+            (Split-Path $content -Leaf) | Should -Be 'MyMod'
+            Get-Content (Join-Path $content 'a.dds') -Raw | Should -Be 'dds'
+            Test-Path (Join-Path $content 'textures/empty') -PathType Container | Should -BeTrue
+        }
+        finally {
+            Remove-Item $work -Recurse -Force
+        }
+    }
+
     It 'writes an update-only VDF with text steamcmd shows as written' {
         $vdf = New-WorkshopVdf -AppId 294100 -ItemId 3841311958 -ContentFolder 'C:\Temp\Mod' -ChangeNote "Say `"hi`"`r`nline 2\3"
         $vdf | Should -Match '"publishedfileid"\s+"3841311958"'
@@ -197,6 +224,21 @@ Describe 'package staging' {
         Get-ChangeNote -Release $release | Should -Be 'bathhouse-v0.1.76 https://x/y'
     }
 
+    It 'names the Meitou versions a Meitou mod runs on' {
+        $release = [pscustomobject]@{ name = 'Husbandry 0.11.33'; tag_name = 'husbandry-v0.11.33'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release -GameVersion '>=0.24.0' | Should -Be 'Husbandry 0.11.33 for Meitou 0.24.0 or newer https://x/y'
+    }
+
+    It 'names the cap in the change note when the range has one' {
+        $release = [pscustomobject]@{ name = 'Mod 1.0.0'; tag_name = 'mod-v1.0.0'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release -GameVersion '>=0.24.0 <0.28.0' | Should -Be 'Mod 1.0.0 for Meitou 0.24.0 or newer, below 0.28.0 https://x/y'
+    }
+
+    It 'leaves the Meitou versions out of a range without a floor' {
+        $release = [pscustomobject]@{ name = 'Mod 1.0.0'; tag_name = 'mod-v1.0.0'; html_url = 'https://x/y' }
+        Get-ChangeNote -Release $release -GameVersion '*' | Should -Be 'Mod 1.0.0 https://x/y'
+    }
+
     It 'refuses item ID 0, which would create a new item' {
         { New-WorkshopVdf -AppId 294100 -ItemId 0 -ContentFolder 'C:\Mod' -ChangeNote 'x' } | Should -Throw
     }
@@ -209,6 +251,31 @@ Describe 'upload state' {
         Set-ItemState -State $state -Key 'owner/repo#1' -Value 'v1'
         Set-ItemState -State $state -Key 'owner/repo#1' -Value 'v2'
         Get-ItemState -State $state -Key 'owner/repo#1' | Should -Be 'v2'
+    }
+}
+
+Describe 'state files' {
+    BeforeEach {
+        $work = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work | Out-Null
+        $path = Join-Path $work 'state.json'
+    }
+
+    AfterEach {
+        Remove-Item $work -Recurse -Force
+    }
+
+    It 'reads an empty or null file as the default' -ForEach @(@{ text = '' }, @{ text = "  `r`n" }, @{ text = 'null' }) {
+        Set-Content -Path $path -Value $text -NoNewline
+        $default = [pscustomobject]@{ fresh = $true }
+        (Read-JsonFile -Path $path -Default $default).fresh | Should -BeTrue
+    }
+
+    It 'replaces a file whole and leaves no temporary file' {
+        Write-JsonFile -Path $path -Value ([pscustomobject]@{ 'o/r#1' = 'v1' })
+        Write-JsonFile -Path $path -Value ([pscustomobject]@{ 'o/r#1' = 'v2' })
+        (Read-JsonFile -Path $path -Default $null).'o/r#1' | Should -Be 'v2'
+        @(Get-ChildItem $work).Name | Should -Be @('state.json')
     }
 }
 
@@ -374,10 +441,85 @@ Describe 'description kept in the repository' {
         Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'shared'
     }
 
+    It 'reads a .bbcode file like a .txt one' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/description.bbcode') { 'bbcode' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'bbcode'
+    }
+
+    It 'prefers the item''s own .bbcode file to description.txt' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/5.bbcode') { 'own' } elseif ($Path -eq 'docs/workshop/description.txt') { 'shared' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'own'
+    }
+
+    It 'prefers .txt to .bbcode for the same name' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/description.txt') { 'txt' } elseif ($Path -eq 'docs/workshop/description.bbcode') { 'bbcode' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' | Should -Be 'txt'
+    }
+
     It 'decodes a file from GitHub''s contents API at the tag' {
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([char]0xFEFF + "Caf$([char]0xE9) text"))
         Mock Invoke-GitHubJson { [pscustomobject]@{ content = $encoded.Insert(4, "`n") } }
         Get-RepoFile -Repo 'o/r' -Path 'docs/workshop/description.txt' -Ref 'mod-v1.0.0' | Should -BeExactly "Caf$([char]0xE9) text"
         Should -Invoke Invoke-GitHubJson -ParameterFilter { $Path -eq 'repos/o/r/contents/docs/workshop/description.txt?ref=mod-v1.0.0' }
+    }
+}
+
+Describe 'description from the default branch and forced runs' {
+    It 'reads the default branch when the release''s tag has no description file' {
+        Mock Get-RepoFile { if ($Ref -eq '' -and $Path -eq 'docs/workshop/5.txt') { 'on beta' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'mod-v1.0.0' | Should -Be 'on beta'
+    }
+
+    It 'prefers the tag''s file to the default branch''s' {
+        Mock Get-RepoFile { if ($Ref -eq 'mod-v1.0.0' -and $Path -eq 'docs/workshop/description.txt') { 'at tag' } elseif ($Ref -eq '') { 'on beta' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'mod-v1.0.0' | Should -Be 'at tag'
+    }
+
+    It 'asks GitHub for the default branch without a ref' {
+        Mock Invoke-GitHubJson { [pscustomobject]@{ content = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('x')) } }
+        Get-RepoFile -Repo 'o/r' -Path 'docs/workshop/description.txt' -Ref '' | Should -Be 'x'
+        Should -Invoke Invoke-GitHubJson -ParameterFilter { $Path -eq 'repos/o/r/contents/docs/workshop/description.txt' }
+    }
+
+    It 'limits a run to the item given' {
+        $items = @([pscustomobject]@{ itemId = 1 }, [pscustomobject]@{ itemId = 2 })
+        @(Select-RunItems -Items $items -ItemId 2).itemId | Should -Be @(2)
+        @(Select-RunItems -Items $items -ItemId 0).Count | Should -Be 2
+    }
+
+    It 'uploads an already uploaded release again with -Force' {
+        Mock Write-WatcherLog { }
+        Mock Get-LatestRelease { [pscustomobject]@{ id = 7; tag_name = 'v7' } }
+        Mock Publish-ReleaseToWorkshop { }
+        $item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        $state = [pscustomobject]@{ 'o/r#5' = [pscustomobject]@{ releaseId = 7 } }
+        Publish-WatchedItem -Config $null -Item $item -State $state -Preview $false -Force $false
+        Should -Invoke Publish-ReleaseToWorkshop -Times 0 -Exactly
+        Publish-WatchedItem -Config $null -Item $item -State $state -Preview $false -Force $true
+        Should -Invoke Publish-ReleaseToWorkshop -Times 1 -Exactly
+    }
+}
+
+Describe 'description named by the mod folder' {
+    It 'reads the mod folder''s file for a repository releasing several mods' {
+        Mock Get-RepoFile { if ($Path -eq 'docs/workshop/KenshiRacesLeoma.txt') { 'leoma' } else { $null } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' -ModFolder 'KenshiRacesLeoma' | Should -Be 'leoma'
+    }
+
+    It 'prefers the item ID to the mod folder, and the mod folder to description' {
+        Mock Get-RepoFile { switch ($Path) { 'docs/workshop/5.bbcode' { 'id' } 'docs/workshop/Mod.txt' { 'folder' } 'docs/workshop/description.txt' { 'shared' } default { $null } } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' -ModFolder 'Mod' | Should -Be 'id'
+        Mock Get-RepoFile { switch ($Path) { 'docs/workshop/Mod.txt' { 'folder' } 'docs/workshop/description.txt' { 'shared' } default { $null } } }
+        Get-RepoDescription -Repo 'o/r' -ItemId 5 -Ref 'v1' -ModFolder 'Mod' | Should -Be 'folder'
+    }
+
+    It 'passes the unpacked folder''s name as the mod folder' {
+        Mock Get-RepoDescription { 'text' }
+        $folder = Join-Path $TestDrive 'KenshiRacesLeoma'
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        $item = [pscustomobject]@{ repo = 'o/r'; itemId = 5 }
+        $release = [pscustomobject]@{ tag_name = 'kenshi-races-leoma-v1.0.0' }
+        Get-ItemDescriptionUpdate -Item $item -Release $release -ContentFolder $folder -Label 'x' | Should -Be 'text'
+        Should -Invoke Get-RepoDescription -ParameterFilter { $ModFolder -eq 'KenshiRacesLeoma' }
     }
 }

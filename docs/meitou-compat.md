@@ -50,6 +50,8 @@ Inputs: `base` (default `beta`; a repository without one passes `main`), `ci-wor
 - Checks that the newest full release is inside each `gameVersion`. A mod whose floor is above it (built for a Meitou only nightlies have
   yet) is a warning, and a release below a mod's floor isn't checked for that mod.
 - Reads each release's code-mod API version (`Meitou.Modding.ModApi.Version`).
+- Downloads each release's win-x64 zip, trying up to 3 times. A release it still can't download is a problem, so the run fails. The log
+  lists each problem below the table of checks, so a failing run whose rows all say ok shows why.
 
 ## What it does
 

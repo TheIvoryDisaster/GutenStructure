@@ -72,7 +72,7 @@ jobs:
       - name: Test
         run: |
           Import-Module Pester -RequiredVersion 5.7.1
-          Invoke-Pester -Path tests/workshop-watcher -Output Detailed -CI
+          Invoke-Pester -Path tests/workshop-watcher, tests/kenshi-commands -Output Detailed -CI
   release-readiness:
     name: Release readiness
     if: always()

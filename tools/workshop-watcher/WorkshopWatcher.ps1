@@ -6,7 +6,8 @@ Uploads new GitHub releases of your mods to the Steam Workshop from your own PC,
 Workshop Watcher checks the GitHub repositories you list for a new release, verifies the release ZIP's SHA-256,
 and updates your existing Steam Workshop item with steamcmd. It uses your own Steam login, which steamcmd saves
 after one interactive sign-in; the watcher never sees or stores your Steam password. It never creates Workshop
-items and never changes an item's title, description or visibility.
+items and never changes an item's title or visibility. The description comes from the mod's repository when it keeps
+one (docs/workshop), and otherwise changes only in its MeitouClient line.
 
 Run "WorkshopWatcher.ps1 help" for every command and schedule option, with cron examples.
 
@@ -29,6 +30,7 @@ param(
     [string]$Account,
     [switch]$DryRun,
     [switch]$RemoveData,
+    [switch]$Force,
     [switch]$ScheduledRun
 )
 
@@ -129,8 +131,8 @@ function ConvertFrom-CronExpression {
         Days        = ConvertFrom-CronField -Text $fields[2] -Min 1 -Max 31 -FieldName 'day-of-month'
         Months      = ConvertFrom-CronField -Text $fields[3] -Min 1 -Max 12 -Names $script:MonthNames -FieldName 'month'
         Weekdays    = $weekdays
-        AnyDay      = ($fields[2] -eq '*')
-        AnyWeekday  = ($fields[4] -eq '*')
+        AnyDay      = $fields[2].StartsWith('*')
+        AnyWeekday  = $fields[4].StartsWith('*')
     }
 }
 
@@ -142,10 +144,9 @@ function Test-CronDay {
     $dayMatches = $Cron.Days -contains $Date.Day
     $weekdayMatches = $Cron.Weekdays -contains [int]$Date.DayOfWeek
 
-    # Standard cron rule: when both day fields are restricted, a day matching either one runs.
-    if ($Cron.AnyDay -and $Cron.AnyWeekday) { return $true }
-    if ($Cron.AnyDay) { return $weekdayMatches }
-    if ($Cron.AnyWeekday) { return $dayMatches }
+    # Standard cron rule (Vixie, cronie): a day field starting with * leaves the day to both fields together (a bare * matches every day);
+    # when neither does, a day matching either one runs.
+    if ($Cron.AnyDay -or $Cron.AnyWeekday) { return ($dayMatches -and $weekdayMatches) }
     return ($dayMatches -or $weekdayMatches)
 }
 
@@ -345,7 +346,8 @@ function Expand-ReleaseZip {
             $target = [System.IO.Path]::GetFullPath((Join-Path $root $entry.FullName))
             if (-not $target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { throw "Unsafe path in ZIP: $($entry.FullName)" }
 
-            if ($entry.FullName.EndsWith('/')) {
+            # Windows PowerShell's Compress-Archive and .NET's ZipFile.CreateFromDirectory end folder entries with a backslash.
+            if ($entry.FullName.Replace('\', '/').EndsWith('/')) {
                 [void](New-Item -ItemType Directory -Path $target -Force)
                 continue
             }
@@ -371,12 +373,15 @@ function ConvertTo-VdfString {
     return $flat.Replace('"', "'").Replace('\', '/')
 }
 
-# The change note: the release title (or its tag) and its link, on one line.
+# The change note, on one line: the release title (or its tag), the Meitou versions it runs on (a Meitou mod), its link.
 function Get-ChangeNote {
-    param($Release)
+    param($Release, [string]$GameVersion)
 
     $title = "$($Release.name)".Trim()
     if (-not $title) { $title = $Release.tag_name }
+
+    $range = Get-MeitouVersionRange -GameVersion $GameVersion
+    if ($range) { $title += " for Meitou $range" }
     return "$title $($Release.html_url)"
 }
 
@@ -422,14 +427,24 @@ function Get-MeitouGameVersion {
     return "$($manifest.gameVersion)"
 }
 
+# The Meitou versions a game version range admits, as text: its floor "or newer" and, when the range has one, "below" its cap; nothing
+# for a range without a floor.
+function Get-MeitouVersionRange {
+    param([string]$GameVersion)
+
+    if ($GameVersion -notmatch '>=\s*v?(\d+(\.\d+)*)') { return $null }
+    $range = "$($Matches[1]) or newer"
+    if ($GameVersion -match '(^|\s)<\s*v?(\d+(\.\d+)*)') { $range += ", below $($Matches[2])" }
+    return $range
+}
+
 # The description's line naming the oldest MeitouClient the mod runs on (the range's floor) and, when the range has one, its cap.
 function Get-MeitouVersionLine {
     param([string]$GameVersion)
 
-    if ($GameVersion -notmatch '>=\s*v?(\d+(\.\d+)*)') { return $null }
-    $line = "Requires MeitouClient $($Matches[1]) or newer"
-    if ($GameVersion -match '(^|\s)<\s*v?(\d+(\.\d+)*)') { $line += ", below $($Matches[2])" }
-    return "$line."
+    $range = Get-MeitouVersionRange -GameVersion $GameVersion
+    if (-not $range) { return $null }
+    return "Requires MeitouClient $range."
 }
 
 # The description with its MeitouClient line replaced, or the line added at the top when it has none.
@@ -589,14 +604,23 @@ function Read-JsonFile {
     param([string]$Path, $Default)
 
     if (-not (Test-Path $Path)) { return $Default }
-    return (Get-Content $Path -Raw | ConvertFrom-Json)
+    $text = Get-Content $Path -Raw
+    if ([string]::IsNullOrWhiteSpace($text)) { return $Default }
+    $value = $text | ConvertFrom-Json
+    if ($null -eq $value) { return $Default }
+    return $value
 }
 
 function Write-JsonFile {
     param([string]$Path, $Value)
 
     [void](New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force)
-    $Value | ConvertTo-Json -Depth 8 | Set-Content -Path $Path -Encoding UTF8
+
+    # Set-Content empties a file before it writes: written beside it and swapped in, the file is always the old or the new one whole.
+    $temporary = "$Path.tmp"
+    $Value | ConvertTo-Json -Depth 8 | Set-Content -Path $temporary -Encoding UTF8
+    if (Test-Path $Path) { [System.IO.File]::Replace($temporary, $Path, [NullString]::Value) }
+    else { [System.IO.File]::Move($temporary, $Path) }
 }
 
 function Get-WatcherConfig {
@@ -697,24 +721,33 @@ function Invoke-GitHubJson {
     return Invoke-RestMethod -Uri "https://api.github.com/$Path" -Headers (Get-GitHubHeaders) -UseBasicParsing
 }
 
-# The item's Workshop description kept in the repository at a ref: docs/workshop/<item ID>.txt, else docs/workshop/description.txt (a
-# repository with one item); nothing when it has neither.
+# The item's Workshop description kept in the repository: docs/workshop/<item ID>, else <mod folder> (the ZIP's top folder, for a
+# repository releasing several mods), else description (a repository with one item), each .txt or .bbcode, at the release's tag, else on
+# the default branch (a release made before the file); nothing when there is none.
 function Get-RepoDescription {
-    param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref)
+    param([Parameter(Mandatory)][string]$Repo, [long]$ItemId, [Parameter(Mandatory)][string]$Ref, [string]$ModFolder)
 
-    foreach ($name in @("$ItemId.txt", 'description.txt')) {
-        $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $Ref
-        if ($null -ne $file) { return $file }
+    $stems = @("$ItemId")
+    if ($ModFolder) { $stems += $ModFolder }
+    $stems += 'description'
+    $names = @(foreach ($stem in $stems) { "$stem.txt"; "$stem.bbcode" })
+    foreach ($at in @($Ref, '')) {
+        foreach ($name in $names) {
+            $file = Get-RepoFile -Repo $Repo -Path "docs/workshop/$name" -Ref $at
+            if ($null -ne $file) { return $file }
+        }
     }
     return $null
 }
 
-# A text file's content at a ref, or nothing when GitHub has no such file.
+# A text file's content at a ref (the default branch when empty), or nothing when GitHub has no such file.
 function Get-RepoFile {
     param([string]$Repo, [string]$Path, [string]$Ref)
 
+    $query = ''
+    if ($Ref) { $query = "?ref=$([uri]::EscapeDataString($Ref))" }
     try {
-        $file = Invoke-GitHubJson -Path "repos/$Repo/contents/$($Path)?ref=$([uri]::EscapeDataString($Ref))"
+        $file = Invoke-GitHubJson -Path "repos/$Repo/contents/$Path$query"
     }
     catch {
         if (Test-NotFoundError -ErrorRecord $_) { return $null }
@@ -790,8 +823,16 @@ function Get-LatestRelease {
     return $null
 }
 
+# The watched items a run covers: all, or the one with -ItemId.
+function Select-RunItems {
+    param([object[]]$Items, [long]$ItemId)
+
+    if (-not $ItemId) { return $Items }
+    return @($Items | Where-Object { [long]$_.itemId -eq $ItemId })
+}
+
 function Publish-WatchedItem {
-    param($Config, $Item, $State, [bool]$Preview)
+    param($Config, $Item, $State, [bool]$Preview, [bool]$Force)
 
     $label = "$($Item.repo) -> item $($Item.itemId)"
     $release = Get-LatestRelease -Item $Item
@@ -802,7 +843,7 @@ function Publish-WatchedItem {
 
     $key = Get-ItemKey -Item $Item
     $last = Get-ItemState -State $State -Key $key
-    if ($last -and "$($last.releaseId)" -eq "$($release.id)") {
+    if (-not $Force -and $last -and "$($last.releaseId)" -eq "$($release.id)") {
         Write-WatcherLog "$label`: $($release.tag_name) already uploaded"
         return
     }
@@ -831,7 +872,7 @@ function Publish-ReleaseToWorkshop {
     if ($actual -ne $expected) { throw "$($asset.name) SHA-256 is $actual, expected $expected." }
 
     $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $WorkDir 'content')
-    $note = Get-ChangeNote -Release $Release
+    $note = Get-ChangeNote -Release $Release -GameVersion (Get-MeitouGameVersion -ContentFolder $content)
     $description = Get-ItemDescriptionUpdate -Item $Item -Release $Release -ContentFolder $content -Label $label
     $vdf = New-WorkshopVdf -AppId $Item.appId -ItemId $Item.itemId -ContentFolder $content -ChangeNote $note -Description $description
     $vdfPath = Join-Path $WorkDir 'workshop.vdf'
@@ -853,7 +894,8 @@ function Get-ItemDescriptionUpdate {
     param($Item, $Release, [string]$ContentFolder, [string]$Label)
 
     $gameVersion = Get-MeitouGameVersion -ContentFolder $ContentFolder
-    $repoText = Get-RepoDescription -Repo $Item.repo -ItemId $Item.itemId -Ref $Release.tag_name
+    $modFolder = Split-Path $ContentFolder -Leaf
+    $repoText = Get-RepoDescription -Repo $Item.repo -ItemId $Item.itemId -Ref $Release.tag_name -ModFolder $modFolder
     if ($repoText) { return (Get-RepoDescriptionUpdate -GameVersion $gameVersion -Text $repoText -Label $Label) }
     if (-not $gameVersion) { return $null }
 
@@ -894,7 +936,7 @@ function Complete-WorkshopUpload {
 }
 
 function Invoke-WatchRun {
-    param([bool]$Preview, [bool]$FromSchedule)
+    param([bool]$Preview, [bool]$FromSchedule, [bool]$Force, [long]$OnlyItemId)
 
     $config = Get-WatcherConfig
     if ($FromSchedule) {
@@ -911,9 +953,11 @@ function Invoke-WatchRun {
     $lock = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
     try {
         $state = Get-WatcherState
-        foreach ($item in $config.items) {
+        $items = @(Select-RunItems -Items $config.items -ItemId $OnlyItemId)
+        if ($OnlyItemId -and $items.Count -eq 0) { throw "Item $OnlyItemId is not watched. Run: WorkshopWatcher.ps1 status" }
+        foreach ($item in $items) {
             try {
-                Publish-WatchedItem -Config $config -Item $item -State $state -Preview $Preview
+                Publish-WatchedItem -Config $config -Item $item -State $state -Preview $Preview -Force $Force
             }
             catch {
                 Write-WatcherLog "$($item.repo) -> item $($item.itemId): $($_.Exception.Message)"
@@ -1163,7 +1207,8 @@ COMMANDS
                -Cron "<expression>"    a cron expression, e.g. -Cron "0 9 * * 1-5"
   preview      Show the next run times for a schedule without changing anything.
                Same options as schedule, plus -Count <n> (default 5).
-  run          Check now and upload anything new. -DryRun downloads and verifies but does not upload.
+  run          Check now and upload anything new. -DryRun downloads and verifies but does not upload. -Force uploads each
+               item's newest release again (to send a new description); -ItemId limits the run to one item.
   status       Show the account, schedule, next run, watched items and recent log lines.
   set-token    Save a read-only GitHub token, needed only for private repositories.
   uninstall    Remove the scheduled task. -RemoveData also deletes steamcmd, the saved Steam login and settings.
@@ -1222,7 +1267,7 @@ function Invoke-WatcherCommand {
         'remove-item' { Remove-WatchedItem -Repo $Repo -ItemId $ItemId }
         'schedule' { Set-WatcherSchedule -Schedule (New-WatcherSchedule -Every $Every -At $At -Cron $Cron) }
         'preview' { Show-NextRuns -Schedule (New-WatcherSchedule -Every $Every -At $At -Cron $Cron) -Count $Count }
-        'run' { Invoke-WatchRun -Preview $DryRun.IsPresent -FromSchedule $ScheduledRun.IsPresent }
+        'run' { Invoke-WatchRun -Preview $DryRun.IsPresent -FromSchedule $ScheduledRun.IsPresent -Force $Force.IsPresent -OnlyItemId $ItemId }
         'status' { Show-Status }
         'set-token' { Set-GitHubTokenCommand }
         'uninstall' { Invoke-Uninstall -DeleteData $RemoveData.IsPresent }

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.meitou_compat import Check, Mod, decide, lifted, parse_tags, targets, write
+from scripts.meitou_compat import Check, Mod, Release, decide, download, lifted, parse_tags, summary, targets, write
 
 
 class MeitouCompatTests(unittest.TestCase):
@@ -98,6 +98,34 @@ class MeitouCompatTests(unittest.TestCase):
             self.assertEqual(json.loads((out / "lift" / "Mod" / "meitou.json").read_text())["version"], "1.0.1")
             self.assertEqual(json.loads((root / "Mod" / "meitou.json").read_text())["version"], "1.0.0")
             self.assertIn("1.0.1", (out / "lift.md").read_text())
+
+    def test_the_log_names_each_issue_below_the_table(self):
+        lines = summary({"issues": ["couldn't check v0.24.0: timed out"], "warnings": [], "lifts": {}})
+        self.assertIn("- couldn't check v0.24.0: timed out", lines)
+        self.assertEqual(summary({"issues": [], "warnings": [], "lifts": {}}), [])
+
+    def test_a_dropped_download_is_tried_again(self):
+        calls = []
+
+        def fetch(url, archive):
+            calls.append(url)
+            if len(calls) == 1:
+                raise OSError("connection reset")
+            import zipfile
+            with zipfile.ZipFile(archive, "w") as zipped:
+                zipped.writestr("Meitou-0.24.0-win-x64/Meitou.Core.dll", b"dll")
+
+        with tempfile.TemporaryDirectory() as cache:
+            folder = download(Release("v0.24.0", (0, 24, 0)), Path(cache), fetch)
+            self.assertTrue((folder / "Meitou.Core.dll").exists())
+        self.assertEqual(len(calls), 2)
+
+    def test_a_download_that_keeps_failing_gives_up(self):
+        def fetch(url, archive):
+            raise OSError("connection reset")
+
+        with tempfile.TemporaryDirectory() as cache, self.assertRaises(OSError):
+            download(Release("v0.24.0", (0, 24, 0)), Path(cache), fetch)
 
 
 if __name__ == "__main__":
