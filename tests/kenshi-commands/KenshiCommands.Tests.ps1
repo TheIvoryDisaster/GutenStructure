@@ -39,6 +39,25 @@ Describe 'Publish-KenshiMod' {
     It 'reads 0 when gh printed no PR URL' {
         Get-KenshiPrNumber 'pull request create failed' | Should -Be 0
     }
+
+    It 'reads the check names the rulesets require' {
+        $json = '[{"type":"pull_request"},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Development readiness"},{"context":"Release readiness"}]}}]'
+        Get-KenshiRequiredCheckNames $json | Should -Be @('Development readiness', 'Release readiness')
+    }
+
+    It 'requires no check when the branch has no rules' {
+        Get-KenshiRequiredCheckNames '[]' | Should -BeNullOrEmpty
+        Get-KenshiRequiredCheckNames '' | Should -BeNullOrEmpty
+    }
+
+    It 'waits for a required check that has not started' {
+        $missing = Get-KenshiMissingChecks @('Development readiness', 'Release readiness') @('Development readiness', 'build / build')
+        $missing | Should -Be @('Release readiness')
+    }
+
+    It 'misses nothing once every required check reported' {
+        Get-KenshiMissingChecks @('Release readiness') @('Release readiness', 'describe / describe') | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Test-KenshiBetaInMain' {
