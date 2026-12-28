@@ -1,0 +1,134 @@
+# Reusable: uploads a mod's published GitHub release zip to Nexus Mods as a new version of one file on the mod's Nexus page.
+#
+# Opt-in per repository, never organization-wide (an API key uploads as its owner):
+# - repository variables NEXUS_FILE_ID (the file the versions go to) and, for the changelog, NEXUS_MOD_ID. Callers run this job only
+#   when NEXUS_FILE_ID is set, so a repository without it has no Nexus job at all.
+# - secret NEXUS_API_KEY in the calling repository's `nexus-mods` environment, whose deployment branches and tags are release and
+#   <slug>-v*. Without the key the job uploads nothing and passes.
+# The caller runs it after package-meitou-mod.yml has published the GitHub release, so a failed upload never holds back GitHub or
+# the Workshop. It reads the published zip and checks it against the release's SHA-256; it runs nothing from the caller.
+# Docs: docs/nexus-mods.md.
+name: Upload to Nexus Mods
+
+on:
+  workflow_call:
+    inputs:
+      mod-folder:
+        description: The mod's folder; the release zip is <mod-folder>-<version>.zip (e.g. WorkBars).
+        type: string
+        required: true
+      slug:
+        description: Tag prefix (e.g. work-bars).
+        type: string
+        required: true
+      tag:
+        description: The release tag package-meitou-mod.yml published (<slug>-v<version>).
+        type: string
+        required: true
+      file-id:
+        description: Nexus file ID the new version is added to (the caller's vars.NEXUS_FILE_ID).
+        type: string
+        required: true
+      mod-id:
+        description: Nexus mod ID (the caller's vars.NEXUS_MOD_ID); empty uploads without a changelog entry.
+        type: string
+        default: ''
+      archive-existing:
+        description: Archive the file's previous version on Nexus.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    # Environment secrets are read here, never passed by the caller; the environment's branch rules keep the key to release runs.
+    environment: nexus-mods
+    permissions:
+      contents: read
+    steps:
+      - name: Check for the Nexus API key
+        id: key
+        env:
+          NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
+        run: |
+          if [ -z "$NEXUS_API_KEY" ]; then
+            echo "::notice::No NEXUS_API_KEY in the nexus-mods environment: nothing uploaded to Nexus Mods."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the release zip
+        id: zip
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SLUG: ${{ inputs.slug }}
+          MOD_FOLDER: ${{ inputs.mod-folder }}
+          FILE_ID: ${{ inputs.file-id }}
+          MOD_ID: ${{ inputs.mod-id }}
+        run: |
+          [[ "$FILE_ID" =~ ^[0-9]+$ ]] || { echo "NEXUS_FILE_ID '$FILE_ID' is not a number" >&2; exit 1; }
+          [[ -z "$MOD_ID" || "$MOD_ID" =~ ^[0-9]+$ ]] || { echo "NEXUS_MOD_ID '$MOD_ID' is not a number" >&2; exit 1; }
+          [[ "$MOD_FOLDER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Bad mod folder '$MOD_FOLDER'" >&2; exit 1; }
+          case "$TAG" in "$SLUG-v"*) ;; *) echo "Tag '$TAG' does not start with '$SLUG-v'" >&2; exit 1 ;; esac
+          version="${TAG#"$SLUG-v"}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]+)?$ ]] || { echo "Bad version '$version'" >&2; exit 1; }
+
+          zip="$MOD_FOLDER-$version.zip"
+          mkdir -p dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --pattern "$zip" --pattern "$zip.sha256"
+          (cd dist && sha256sum -c "$zip.sha256")
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=dist/$zip" >> "$GITHUB_OUTPUT"
+
+      - name: Read the version's lines from changes.json
+        id: notes
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          MOD_FOLDER: ${{ inputs.mod-folder }}
+          VERSION: ${{ steps.zip.outputs.version }}
+        run: |
+          # The What's new lines (GutenStructure docs/whats-new.md) are the changelog. Read as data at the release tag; a mod
+          # without changes.json, or without an entry for this version, uploads with no notes.
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/$MOD_FOLDER/changes.json?ref=$TAG" > changes.json 2>/dev/null || echo '[]' > changes.json
+          python3 -I - <<'PY'
+          import json, os
+          version = os.environ['VERSION']
+          try:
+              entries = json.load(open('changes.json', encoding='utf-8'))
+          except ValueError:
+              entries = []
+          lines = []
+          for entry in entries if isinstance(entries, list) else []:
+              if isinstance(entry, dict) and entry.get('version') == version:
+                  lines = [str(line) for line in entry.get('lines', [])]
+                  break
+          changelog = '\n'.join(lines)
+          # Nexus refuses a file description over 255 characters.
+          description = changelog if len(changelog) <= 255 else changelog[:252].rstrip() + '...'
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              for name, value in (('changelog', changelog), ('description', description)):
+                  out.write(f'{name}<<NEXUS_EOF\n{value}\nNEXUS_EOF\n')
+          PY
+
+      - name: Upload to Nexus Mods
+        if: steps.key.outputs.present == 'true'
+        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
+        with:
+          api_key: ${{ secrets.NEXUS_API_KEY }}
+          file_id: ${{ inputs.file-id }}
+          filename: ${{ steps.zip.outputs.file }}
+          version: ${{ steps.zip.outputs.version }}
+          description: ${{ steps.notes.outputs.description }}
+          archive_existing_version: ${{ inputs.archive-existing }}
+          mod_id: ${{ inputs.mod-id }}
+          changelog: ${{ inputs.mod-id != '' && steps.notes.outputs.changelog || '' }}
