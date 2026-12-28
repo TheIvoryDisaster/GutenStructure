@@ -16,6 +16,7 @@
     { "first": 5300, "mod": "house.of.pancakes", "repo": "Meitou-Modding-Ecosystem/Tin-Fists-House-of-Pancakes" },
     { "first": 5400, "mod": "apprenticeship.mod", "repo": "Meitou-Modding-Ecosystem/Apprenticeship" },
     { "first": 5500, "mod": "chocolate.robotics", "repo": "Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion" },
+    { "first": 5600, "mod": "threeleggedbonedog.mod", "repo": "Meitou-Modding-Ecosystem/RustandRum" },
     { "first": 7300, "mod": "fiefdom", "repo": "teppuM/meitou-fiefdom" }
   ],
   "equipmentSlots": [
