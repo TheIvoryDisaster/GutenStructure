@@ -15,8 +15,9 @@
 #      version, the promotion would publish nothing: skip and name the mods that need a version bump (and What's new entry).
 #   4. Build promote/beta-<stamp> in a temporary worktree: beta with main and release merged in, so main ends up containing release
 #      and the main -> release PR is up to date (release's "Release readiness" check is strict). Push it, PR into main.
-#   5. Wait for the required checks, then merge with your release-debugger bypass (--admin). You can't approve your own PR; the org's
-#      branch policy names this bypass as the owner's route. CI is never bypassed: a red or missing check stops that repo.
+#   5. Wait for the required checks (every check the base branch's rulesets name must have reported and passed), then merge with
+#      your release-debugger bypass (--admin). You can't approve your own PR; the org's branch policy names this bypass as the
+#      owner's route. CI is never bypassed: a red or missing check stops that repo.
 #      When beta is already in main (an earlier run stopped at main -> release), steps 4 and 5 are skipped.
 #   6. PR main -> release, wait for its checks (Release readiness included), merge with the bypass. release.yml then tags and publishes;
 #      the Workshop Watcher uploads at its next run (or run Update-SteamWorkshop).
@@ -32,16 +33,37 @@ function Get-KenshiRepoName([string]$Url) {
 
 function Get-KenshiModTag([string]$Id, [string]$Version) { return (($Id -replace '\.', '-') + '-v' + $Version) }
 
-# Waits for a PR's required checks. Returns $true when they all passed.
-function Wait-KenshiPrChecks([string]$Repo, [int]$Number) {
+# The check names a branch's rulesets require, from the JSON of GET repos/<repo>/rules/branches/<branch>.
+function Get-KenshiRequiredCheckNames([string]$RulesJson) {
+    if (-not $RulesJson) { return @() }
+    $rules = @($RulesJson | ConvertFrom-Json)
+    $checks = $rules | Where-Object { $_.type -eq 'required_status_checks' } | ForEach-Object { $_.parameters.required_status_checks }
+    return @($checks | ForEach-Object { $_.context } | Sort-Object -Unique)
+}
+
+# The required names not yet among the PR's reported checks.
+function Get-KenshiMissingChecks([string[]]$Required, [string[]]$Reported) {
+    return @($Required | Where-Object { $_ -and $Reported -notcontains $_ })
+}
+
+# Waits for a PR's required checks. Returns $true when they all passed. gh pr checks --required passes while a check the
+# base requires has not been created yet (release's Release readiness starts after the others), so every check the base
+# branch's rulesets name must also have reported.
+function Wait-KenshiPrChecks([string]$Repo, [int]$Number, [string]$Base) {
+    $required = @(Get-KenshiRequiredCheckNames (gh api "repos/$Repo/rules/branches/$Base" 2>$null | Out-String))
     $deadline = (Get-Date).AddMinutes(90)
     while ((Get-Date) -lt $deadline) {
         $out = gh pr checks $Number -R $Repo --required 2>&1 | Out-String
         $code = $LASTEXITCODE
-        if ($code -eq 0) { return $true }
-        if ($code -ne 8 -and $out -notmatch 'no (required )?checks reported') {
+        if ($code -ne 0 -and $code -ne 8 -and $out -notmatch 'no (required )?checks reported') {
             Write-Host $out.TrimEnd() -ForegroundColor Red
             return $false
+        }
+        if ($code -eq 0) {
+            $reported = @(gh pr checks $Number -R $Repo --json name -q '.[].name' 2>$null)
+            $missing = Get-KenshiMissingChecks $required $reported
+            if ($missing.Count -eq 0) { return $true }
+            Write-Host "    waiting for $($missing -join ', ') to start"
         }
         Start-Sleep -Seconds 30
     }
@@ -75,9 +97,9 @@ function Test-KenshiBetaInMain([string]$Path) {
     return $LASTEXITCODE -eq 0
 }
 
-function Merge-KenshiPr([string]$Repo, [int]$Number) {
+function Merge-KenshiPr([string]$Repo, [int]$Number, [string]$Base) {
     Write-Host "    waiting for required checks on #$Number ..."
-    if (-not (Wait-KenshiPrChecks $Repo $Number)) { Write-Host "    #$Number left open: checks did not pass" -ForegroundColor Red; return $false }
+    if (-not (Wait-KenshiPrChecks $Repo $Number $Base)) { Write-Host "    #$Number left open: checks did not pass" -ForegroundColor Red; return $false }
     gh pr merge $Number -R $Repo --merge --admin | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Host "    #$Number could not be merged" -ForegroundColor Red; return $false }
     Write-Host "    merged #$Number" -ForegroundColor Green
@@ -185,7 +207,7 @@ function Publish-KenshiMod {
             Write-Host "  beta is already in main: continuing at main -> release"
             if ($Stage -eq 'Main') { $summary += "$repo`: already on main"; continue }
             $toRelease = Open-KenshiPr $repo 'main' 'release' "Release $($fresh -join ', ')"
-            if (-not $toRelease -or -not (Merge-KenshiPr $repo $toRelease)) { $summary += "$repo`: on main, stopped at main -> release (#$toRelease)"; continue }
+            if (-not $toRelease -or -not (Merge-KenshiPr $repo $toRelease 'release')) { $summary += "$repo`: on main, stopped at main -> release (#$toRelease)"; continue }
             $summary += "$repo`: released $($fresh -join ', ') (#$toRelease)"
             continue
         }
@@ -206,13 +228,13 @@ function Publish-KenshiMod {
 
         # 5. beta -> main.
         $toMain = Open-KenshiPr $repo $branch 'main' 'Promote beta to main'
-        if (-not $toMain -or -not (Merge-KenshiPr $repo $toMain)) { $summary += "$repo`: stopped at beta -> main (#$toMain)"; continue }
+        if (-not $toMain -or -not (Merge-KenshiPr $repo $toMain 'main')) { $summary += "$repo`: stopped at beta -> main (#$toMain)"; continue }
         git -C $path push -q origin --delete $branch 2>$null
         if ($Stage -eq 'Main') { $summary += "$repo`: promoted to main (#$toMain)"; continue }
 
         # 6. main -> release.
         $toRelease = Open-KenshiPr $repo 'main' 'release' "Release $($fresh -join ', ')"
-        if (-not $toRelease -or -not (Merge-KenshiPr $repo $toRelease)) { $summary += "$repo`: on main (#$toMain), stopped at main -> release (#$toRelease)"; continue }
+        if (-not $toRelease -or -not (Merge-KenshiPr $repo $toRelease 'release')) { $summary += "$repo`: on main (#$toMain), stopped at main -> release (#$toRelease)"; continue }
         $summary += "$repo`: released $($fresh -join ', ') (#$toMain, #$toRelease)"
     }
 

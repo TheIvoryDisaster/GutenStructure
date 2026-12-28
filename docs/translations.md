@@ -1,7 +1,9 @@
 # Translations
 
 Every published mod shows its text in each language Kenshi ships: English plus German (`de_DE`), Spanish (`es_ES`), French (`fr_FR`),
-Italian (`it_IT`), Japanese (`ja_JP`), Korean (`ko_KR`), Brazilian Portuguese (`pt_BR`), Russian (`ru_RU`) and Simplified Chinese (`zh_CN`).
+Italian (`it_IT`), Japanese (`ja_JP`), Korean (`ko_KR`), Brazilian Portuguese (`pt_BR`), Russian (`ru_RU`) and Simplified Chinese (`zh_CN`),
+and in Ukrainian (`uk_UA`), which Meitou adds as a tenth language (picked in the launcher). Ukrainian text writes the apostrophe as `'` and quotes with
+`""`: the game's fonts have neither `ʼ` nor `« »`.
 The code is `msbuild/Localisation/ModText.cs`, compiled into each mod by `msbuild/Meitou.Localisation.targets`: a convention, not a
 framework, so no mod depends on another for it.
 
@@ -21,7 +23,7 @@ framework, so no mod depends on another for it.
 
 1. **Directory.Build.targets** imports the targets beside the others:
    `<Import Project="build/gutenstructure/msbuild/Meitou.Localisation.targets" Condition="Exists('...')" />`.
-2. Add `<Mod>/Locale/<code>.json` for the nine languages.
+2. Add `<Mod>/Locale/<code>.json` for the ten languages.
 3. In `Initialize`: `ModText.Register(context);` (`using GutenStructure.Localisation;`).
 4. Pass each text a player sees through `ModText.Get`, `Format` or `Mark`, with the English as plain string literals (joining them with `+` is fine). Build a sentence from
    a whole template (`ModText.Format("{1} has given birth.", name)`), never by joining translated pieces, so a language can reorder it.

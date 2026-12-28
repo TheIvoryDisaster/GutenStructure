@@ -29,5 +29,21 @@ class NumberBlockTests(unittest.TestCase):
         self.assertEqual(listed, expected)
 
 
+class EquipmentSlotTests(unittest.TestCase):
+    def test_slots_are_ones_the_engine_allows_and_listed_once(self):
+        slots = [s["slot"] for s in REGISTRY["equipmentSlots"]]
+        names = [s["name"] for s in REGISTRY["equipmentSlots"]]
+        self.assertEqual(len(slots), len(set(slots)))
+        self.assertEqual(len(names), len(set(names)))
+        for slot in slots:
+            self.assertTrue(slot in (4, 10, 11) or slot >= 15, slot)
+
+    def test_doc_table_matches_the_registry(self):
+        rows = re.findall(r"^\| (\d+) \| `([^`]+)` \| `([^`]+)` \|", DOC, re.MULTILINE)
+        listed = {(int(slot), name, mod) for slot, name, mod in rows}
+        expected = {(s["slot"], s["name"], s["mod"]) for s in REGISTRY["equipmentSlots"]}
+        self.assertEqual(listed, expected)
+
+
 if __name__ == "__main__":
     unittest.main()

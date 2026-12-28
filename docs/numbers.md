@@ -42,3 +42,19 @@ A framework that takes a number from its dependents, such as Husbandry's `AddSki
   number lies inside the block named there.
 - To get a block, open a PR that adds it to `registry/numbers.json` and the table above. Take the next free hundred. Authors outside the org are
   welcome. The `test_numbers` test refuses overlapping or misaligned blocks and a mod with two blocks.
+
+## Equipment slots
+
+`AddEquipmentSlot(new ModSlot(...))` claims a slot number too: a second mod with the same primary slot number, or the same section name, is
+refused (engine `docs/modding.md`, "Registration surface", "Equipment slots"). A `Secondary = true` slot shares a number and claims none. Free numbers are `4`, `10`,
+`11` and `15` and up.
+
+- Give a new slot a number from your block.
+- List each primary slot number in `registry/numbers.json` (`equipmentSlots`) and in the table below, and in the mod's README under
+  `## Equipment slots`. The `test_numbers` test refuses a number listed twice or one the engine does not allow.
+- A released slot keeps its number and section name: item records name the number (their FCS `slot`) and saves keep the section name.
+
+| Slot | Section | Mod (`meitou.json` id) | Repository |
+| --- | --- | --- | --- |
+| 8141 | `cre_exohands` | `chocolate.robotics` | Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion |
+| 8142 | `cre_exoboots` | `chocolate.robotics` | Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion |

@@ -23,6 +23,9 @@ Describe 'cron schedules' {
         @{ expression = '0 0 29 2 *'; after = '2026-11-18 08:00'; expected = '2028-02-29 00:00' }
         @{ expression = '@daily'; after = '2026-11-18 08:00'; expected = '2026-11-19 00:00' }
         @{ expression = '0 9-17/4 * * *'; after = '2026-11-18 09:30'; expected = '2026-11-18 13:00' }
+        # A day field starting with * counts as unrestricted for the either-day rule, as in cronie: odd days that are Mondays.
+        @{ expression = '0 9 */2 * 1'; after = '2026-11-18 08:00'; expected = '2026-11-23 09:00' }
+        @{ expression = '0 9 1 * */2'; after = '2026-11-18 08:00'; expected = '2026-12-01 09:00' }
     ) {
         $next = Get-NextCronTime -Expression $expression -After ([datetime]$after)
         $next | Should -Be ([datetime]$expected)
@@ -178,6 +181,30 @@ Describe 'package staging' {
         }
     }
 
+    It 'extracts folder entries written with backslashes as folders' {
+        $work = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work | Out-Null
+        try {
+            Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+            $zipPath = Join-Path $work 'mod.zip'
+            $zip = [System.IO.Compression.ZipFile]::Open($zipPath, 'Create')
+            [void]$zip.CreateEntry('MyMod\')
+            $writer = New-Object System.IO.StreamWriter($zip.CreateEntry('MyMod\a.dds').Open())
+            $writer.Write('dds')
+            $writer.Dispose()
+            [void]$zip.CreateEntry('MyMod\textures\empty\')
+            $zip.Dispose()
+
+            $content = Expand-ReleaseZip -ZipPath $zipPath -Destination (Join-Path $work 'content')
+            (Split-Path $content -Leaf) | Should -Be 'MyMod'
+            Get-Content (Join-Path $content 'a.dds') -Raw | Should -Be 'dds'
+            Test-Path (Join-Path $content 'textures/empty') -PathType Container | Should -BeTrue
+        }
+        finally {
+            Remove-Item $work -Recurse -Force
+        }
+    }
+
     It 'writes an update-only VDF with text steamcmd shows as written' {
         $vdf = New-WorkshopVdf -AppId 294100 -ItemId 3841311958 -ContentFolder 'C:\Temp\Mod' -ChangeNote "Say `"hi`"`r`nline 2\3"
         $vdf | Should -Match '"publishedfileid"\s+"3841311958"'
@@ -224,6 +251,31 @@ Describe 'upload state' {
         Set-ItemState -State $state -Key 'owner/repo#1' -Value 'v1'
         Set-ItemState -State $state -Key 'owner/repo#1' -Value 'v2'
         Get-ItemState -State $state -Key 'owner/repo#1' | Should -Be 'v2'
+    }
+}
+
+Describe 'state files' {
+    BeforeEach {
+        $work = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work | Out-Null
+        $path = Join-Path $work 'state.json'
+    }
+
+    AfterEach {
+        Remove-Item $work -Recurse -Force
+    }
+
+    It 'reads an empty or null file as the default' -ForEach @(@{ text = '' }, @{ text = "  `r`n" }, @{ text = 'null' }) {
+        Set-Content -Path $path -Value $text -NoNewline
+        $default = [pscustomobject]@{ fresh = $true }
+        (Read-JsonFile -Path $path -Default $default).fresh | Should -BeTrue
+    }
+
+    It 'replaces a file whole and leaves no temporary file' {
+        Write-JsonFile -Path $path -Value ([pscustomobject]@{ 'o/r#1' = 'v1' })
+        Write-JsonFile -Path $path -Value ([pscustomobject]@{ 'o/r#1' = 'v2' })
+        (Read-JsonFile -Path $path -Default $null).'o/r#1' | Should -Be 'v2'
+        @(Get-ChildItem $work).Name | Should -Be @('state.json')
     }
 }
 

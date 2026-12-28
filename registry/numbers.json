@@ -17,5 +17,9 @@
     { "first": 5400, "mod": "apprenticeship.mod", "repo": "Meitou-Modding-Ecosystem/Apprenticeship" },
     { "first": 5500, "mod": "chocolate.robotics", "repo": "Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion" },
     { "first": 7300, "mod": "fiefdom", "repo": "teppuM/meitou-fiefdom" }
+  ],
+  "equipmentSlots": [
+    { "slot": 8141, "mod": "chocolate.robotics", "name": "cre_exohands", "repo": "Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion" },
+    { "slot": 8142, "mod": "chocolate.robotics", "name": "cre_exoboots", "repo": "Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion" }
   ]
 }

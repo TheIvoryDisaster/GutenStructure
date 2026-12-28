@@ -446,6 +446,7 @@ internal static class WhatsNewTitle
         ["ko_KR"] = "{1} {2}: 새로운 소식",
         ["pt_BR"] = "{1} {2}: novidades",
         ["ru_RU"] = "{1} {2}: что нового",
+        ["uk_UA"] = "{1} {2}: що нового",
         ["zh_CN"] = "{1} {2}：更新内容",
     };
 
