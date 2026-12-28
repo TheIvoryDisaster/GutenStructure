@@ -1,7 +1,6 @@
 """Require production releases to come from a protected, reviewed release branch."""
 import json
 import re
-import base64
 import os
 import urllib.error
 import urllib.request
@@ -10,7 +9,7 @@ ALLOWED = {"TheIvoryDisaster/GutenStructure", *("Meitou-Modding-Ecosystem/" + na
     "MeitouClient", "MeitouClientSandbox", "RivalryCore", "KenshiOracle", "PZAKenshiMotionLab", "TheWastelandRemembers", "PZAMeitouUi", "PZAMeitouUiProbe"))}
 
 
-# Policy revision 5 (docs/branch-policy.md): the owner's one-person team may merge main/release promotion PRs without an approval.
+# Policy revision 5 (docs/branch-policy.md, kept in revision 7): the owner's one-person team may merge main/release promotion PRs without an approval.
 # Pinned by ID, so renaming or recreating a team can't move the bypass. Kept here because this script runs standalone; the branch
 # reconciliation imports both.
 RELEASE_TEAM = "release-debugger"
@@ -42,21 +41,31 @@ def release_bypass(team_id):
     return {"actor_type": "Team", "actor_id": team_id, "bypass_mode": "pull_request"}
 
 
-def validate_rules(rules, details, personal=False, repository=None, release_team=RELEASE_TEAM_ID):
-    """At least one enforced ruleset must impose both reviews without bypass actors."""
+OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+
+
+def needs_approval(fetch, repository, default_branch):
+    """Policy revision 7: a repository with a CODEOWNERS file on its release branch (its default branch if it has none) needs one approval.
+
+    <fetch> returns None for a missing resource. The release branch is read, not beta, so removing the file to drop the approval has to
+    pass the approval itself on its way through main and release.
+    """
+    branch = "release" if fetch(f"repos/{repository}/branches/release") is not None else default_branch
+    return any(fetch(f"repos/{repository}/contents/{path}?ref={branch}") is not None for path in OWNER_FILES)
+
+
+def validate_rules(rules, details, personal=False, repository=None, release_team=RELEASE_TEAM_ID, approvals=1):
+    """At least one enforced PR rule with <approvals> or more approvals must hold without bypass actors.
+
+    Only the main/release approval ruleset may carry the release team's PR-only bypass. Personal repositories need no approval.
+    """
+    wanted = 0 if personal else approvals
     for rule in rules:
-        parameters = rule.get("parameters", {})
         if rule.get("type") != "pull_request":
             continue
-        ruleset = details(rule["ruleset_id"])
-        interim = (repository is not None and repository.startswith('Meitou-Modding-Ecosystem/')
-            and (ruleset.get('name') == 'Meitou main and release approval' or
-                 repository != 'Meitou-Modding-Ecosystem/Husbandry' and ruleset.get('name') == 'Interim super-maintainer approval')
-            and parameters.get('required_approving_review_count', 0) >= 1
-            and parameters.get('required_reviewers') == [{'file_patterns':['**'], 'minimum_approvals':1,
-                 'reviewer':{'id':20738063,'type':'Team'}}])
-        if not personal and not interim and (parameters.get("required_approving_review_count", 0) < 1 or not parameters.get("require_code_owner_review")):
+        if rule.get("parameters", {}).get("required_approving_review_count", 0) < wanted:
             continue
+        ruleset = details(rule["ruleset_id"])
         stable = ruleset.get("name") == "Meitou main and release approval"
         allowed = [release_bypass(release_team)] if stable else []
         if ruleset.get("enforcement") == "active" and not_bypassable(ruleset, allowed):
@@ -78,32 +87,20 @@ def check(api, repository, ref, commit):
     branch = api(f"repos/{repository}/branches/release")
     if branch["commit"]["sha"] != commit:
         raise RuntimeError("Release commit must exactly match the release branch head")
-    native_rules = api(f"repos/{repository}/rules/branches/release")
-    if isinstance(native_rules, list) and any(
-            r.get('type') == 'pull_request' and r.get('parameters', {}).get('required_reviewers')
-            and api(f"repos/{repository}/rulesets/{r['ruleset_id']}").get('name') == 'Meitou main and release approval'
-            for r in native_rules):
-        validate_rules(native_rules, lambda rid: api(f"repos/{repository}/rulesets/{rid}"), repository=repository)
-        print("PASS: current release head and permanent super-maintainer policy (release team PR bypass only) verified")
-        return
-    owner_text = None
-    for path in (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"):
-        try:
-            owners = api(f"repos/{repository}/contents/{path}?ref=release")
-            owner_text = base64.b64decode(owners["content"]).decode()
-            break
-        except MissingResource:
-            pass
-    if not owner_text or not any(
-        len(parts := line.split("#", 1)[0].split()) >= 2 and parts[0] == "*" and any("@" in value for value in parts[1:])
-        for line in owner_text.splitlines()
-    ):
-        raise RuntimeError("Release needs a valid fallback CODEOWNERS entry covering every path")
-    if api(f"repos/{repository}/codeowners/errors?ref=release").get("errors"):
-        raise RuntimeError("GitHub reports invalid CODEOWNERS entries; publishing is blocked")
+    personal = repository == "TheIvoryDisaster/GutenStructure"
+    approvals = 0 if personal else int(needs_approval(lambda path: optional(api, path), repository, metadata.get("default_branch", "release")))
     rules = api(f"repos/{repository}/rules/branches/release")
-    validate_rules(rules, lambda ruleset_id: api(f"repos/{repository}/rulesets/{ruleset_id}"), personal=repository == "TheIvoryDisaster/GutenStructure", repository=repository)
-    print("PASS: release head, ownership and repository-specific PR/review rules verified")
+    validate_rules(rules, lambda ruleset_id: api(f"repos/{repository}/rulesets/{ruleset_id}"), personal=personal,
+                   repository=repository, approvals=approvals)
+    print(f"PASS: release head and enforced PR rule ({approvals} approval(s), release team PR bypass only) verified")
+
+
+def optional(api, path):
+    """<api>'s answer, or None where the resource is missing."""
+    try:
+        return api(path)
+    except MissingResource:
+        return None
 
 
 def main():

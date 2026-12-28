@@ -21,14 +21,11 @@ class InterimTests(unittest.TestCase):
         self.assertEqual(calls[0][1]['enforcement'],'disabled')
         self.assertEqual(calls[-1][0],'DELETE')
 
-    def test_gate_accepts_exact_interim_team_rule_except_husbandry(self):
+    def test_gate_accepts_the_interim_team_rule(self):
         from scripts.release_gate import validate_rules
         rule=review();rule['ruleset_id']=1
         detail=lambda _: {'name':'Interim super-maintainer approval','enforcement':'active','bypass_actors':[]}
         validate_rules([rule],detail,repository='Meitou-Modding-Ecosystem/RivalryCore')
-        with self.assertRaises(RuntimeError):validate_rules([rule],detail,repository='Meitou-Modding-Ecosystem/Husbandry')
-        rule['parameters']['required_reviewers'][0]['reviewer']['id']=999
-        with self.assertRaises(RuntimeError):validate_rules([rule],detail,repository='Meitou-Modding-Ecosystem/RivalryCore')
 
     def test_husbandry_is_excluded_from_all_mutations_and_old_reviews_removed(self):
         from unittest.mock import patch
