@@ -1,13 +1,17 @@
 BeforeAll {
     $script:Dir = Join-Path $PSScriptRoot '..\..\tools\kenshi-commands'
-    foreach ($name in 'Publish-KenshiMod', 'Update-KenshiMod', 'Start-Kenshi') { . (Join-Path $script:Dir "$name.ps1") }
+    foreach ($name in 'Publish-KenshiMod', 'Update-KenshiMod', 'Update-SteamWorkshop', 'Start-Kenshi', 'Install-KenshiCommands') {
+        . (Join-Path $script:Dir "$name.ps1")
+    }
 }
 
 Describe 'scripts' {
     It '<name> parses and defines its command' -ForEach @(
         @{ name = 'Publish-KenshiMod' }
         @{ name = 'Update-KenshiMod' }
+        @{ name = 'Update-SteamWorkshop' }
         @{ name = 'Start-Kenshi' }
+        @{ name = 'Install-KenshiCommands' }
     ) {
         $errors = $null
         [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Dir "$name.ps1"), [ref]$null, [ref]$errors) | Out-Null
@@ -87,9 +91,92 @@ Describe 'Update-KenshiMod' {
         @{ url = 'git@github.com:meitou-modding-ecosystem/storage'; expected = $true }
         @{ url = 'https://github.com/TheIvoryDisaster/GutenStructure'; expected = $true }
         @{ url = 'https://github.com/VlcekM/MeitouClient'; expected = $false }
+        @{ url = 'https://github.com/SomeAuthor/MyMod'; expected = $false }
         @{ url = ''; expected = $false }
     ) {
-        Test-KenshiModRepoUrl $url | Should -Be $expected
+        Test-KenshiModRepoUrl $url (Get-KenshiModOwners @('Meitou-Modding-Ecosystem')) | Should -Be $expected
+    }
+
+    It 'counts every repo of the owners given' {
+        Test-KenshiModRepoUrl 'https://github.com/SomeAuthor/MyMod' @('SomeAuthor') | Should -BeTrue
+        Test-KenshiModRepoUrl 'https://github.com/Meitou-Modding-Ecosystem/Bathhouse' @('SomeAuthor') | Should -BeFalse
+    }
+
+    It 'reads the owners from -Owner, then KENSHI_MOD_OWNERS, then defaults to the org' {
+        $saved = $env:KENSHI_MOD_OWNERS
+        try {
+            $env:KENSHI_MOD_OWNERS = 'A, B'
+            Get-KenshiModOwners @('C') | Should -Be @('C')
+            Get-KenshiModOwners | Should -Be @('A', 'B')
+            $env:KENSHI_MOD_OWNERS = $null
+            Get-KenshiModOwners | Should -Be @('Meitou-Modding-Ecosystem')
+        } finally {
+            $env:KENSHI_MOD_OWNERS = $saved
+        }
+    }
+
+    Context 'any owner''s mod repo' {
+        BeforeEach {
+            $script:Folder = Join-Path ([IO.Path]::GetTempPath()) ("kenshi-mod-folder-" + [guid]::NewGuid())
+            New-Item -ItemType Directory -Force (Join-Path $script:Folder 'engine') | Out-Null
+        }
+        AfterEach { Remove-Item -Recurse -Force $script:Folder }
+
+        It 'counts a repo whose engine submodule is MeitouClient' {
+            Set-Content (Join-Path $script:Folder '.gitmodules') "[submodule `"engine`"]`n`tpath = engine`n`turl = https://github.com/VlcekM/MeitouClient.git"
+            Test-KenshiModRepoFolder $script:Folder | Should -BeTrue
+        }
+
+        It 'counts a repo with a mod folder' {
+            New-Item -ItemType Directory (Join-Path $script:Folder 'MyMod') | Out-Null
+            Set-Content (Join-Path $script:Folder 'MyMod\meitou.json') '{}'
+            Test-KenshiModRepoFolder $script:Folder | Should -BeTrue
+        }
+
+        It 'skips a repo that is neither' {
+            Set-Content (Join-Path $script:Folder 'engine\meitou.json') '{}'
+            Set-Content (Join-Path $script:Folder '.gitmodules') "[submodule `"lib`"]`n`turl = https://github.com/someone/lib.git`n"
+            Test-KenshiModRepoFolder $script:Folder | Should -BeFalse
+        }
+    }
+}
+
+Describe 'Install-KenshiCommands' {
+    BeforeAll { $script:Block = Get-KenshiProfileBlock 'C:\repos\GutenStructure\tools\kenshi-commands' }
+
+    It 'loads every command from the clone' {
+        foreach ($name in 'Publish-KenshiMod', 'Update-KenshiMod', 'Update-SteamWorkshop', 'Start-Kenshi') { $script:Block | Should -Match $name }
+        $script:Block | Should -Match ([regex]::Escape("'C:\repos\GutenStructure\tools\kenshi-commands'"))
+    }
+
+    It 'adds the block to an empty profile and keeps other lines' {
+        Set-KenshiProfileBlock '' $script:Block | Should -Be ($script:Block + "`r`n")
+        $text = Set-KenshiProfileBlock "Set-Alias ll Get-ChildItem`r`n" $script:Block
+        $text | Should -Match '^Set-Alias ll Get-ChildItem'
+        $text | Should -Match ([regex]::Escape($script:Block))
+    }
+
+    It 'replaces its own block instead of adding a second' {
+        $other = Get-KenshiProfileBlock 'D:\GS\tools\kenshi-commands'
+        $text = Set-KenshiProfileBlock (Set-KenshiProfileBlock "Set-Alias ll Get-ChildItem" $script:Block) $other
+        ([regex]::Matches($text, 'Kenshi commands \(')).Count | Should -Be 1
+        $text | Should -Match ([regex]::Escape("'D:\GS\tools\kenshi-commands'"))
+        $text | Should -Match 'Set-Alias ll'
+    }
+
+    It 'takes the block out again' {
+        Set-KenshiProfileBlock (Set-KenshiProfileBlock "Set-Alias ll Get-ChildItem" $script:Block) '' | Should -Be "Set-Alias ll Get-ChildItem`r`n"
+    }
+
+    It 'leaves a profile that already loads the commands by hand' {
+        $text = "`$kenshiCommands = `"`$env:USERPROFILE\source\repos\GutenStructure\tools\kenshi-commands`"`r`n"
+        Set-KenshiProfileBlock $text $script:Block | Should -Be $text
+    }
+}
+
+Describe 'Update-SteamWorkshop' {
+    It 'runs the watcher the installer put in LOCALAPPDATA' {
+        Get-KenshiWatcherScript | Should -Be (Join-Path $env:LOCALAPPDATA 'WorkshopWatcher\WorkshopWatcher.ps1')
     }
 }
 
