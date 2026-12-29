@@ -2,8 +2,8 @@ import unittest
 
 from scripts import promotion_body as pb
 
-HEADER = ('<!-- claude-projects-attribution: {"github_login":"TheIvoryDisaster"} -->\n'
-          '_Requested by **Matthew** · [project thread](https://claude.ai/code/project/x?thread=y)_')
+HEADER = '<!-- claude-projects-attribution: {"github_login":"TheIvoryDisaster"} -->'
+REQUESTED = '_Requested by **Matthew** · [project thread](https://claude.ai/code/project/x?thread=y)_'
 
 
 def commit(sha, message, parents=1):
@@ -55,6 +55,16 @@ class BodyTests(unittest.TestCase):
         self.assertTrue(body.startswith(HEADER + "\n\n" + pb.START))
         self.assertNotIn("hand-written", body)
         self.assertIn("- Add the soak timer (`aaaaaaa`)", body)
+
+    def test_requested_by_and_project_links_are_dropped(self):
+        first = pb.build_body(HEADER + "\n" + REQUESTED + "\n\nPromote.", [commit("a", "One")])
+        self.assertTrue(first.startswith(HEADER + "\n\n" + pb.START))
+        old = HEADER + "\n" + REQUESTED + "\n\n" + pb.START + "\n" + pb.END + "\n\nNotes.\n[thread](https://claude.ai/code/project/x)"
+        second = pb.build_body(old, [commit("a", "One\n\nWhy.\n\n" + REQUESTED)])
+        self.assertNotIn("Requested by", second)
+        self.assertNotIn("claude.ai", second)
+        self.assertTrue(second.startswith(HEADER + "\n"))
+        self.assertIn("Notes.", second)
 
     def test_later_runs_keep_text_outside_the_markers(self):
         first = pb.build_body(HEADER, [commit("a", "One")]) + "\n\nNeeds the bypass."
