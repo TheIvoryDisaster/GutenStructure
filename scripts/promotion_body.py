@@ -22,6 +22,15 @@ MAX_COMMITS = 250
 MAX_LENGTH = 60000
 ATTRIBUTION = re.compile(r"^(<!-- claude-projects-attribution:.*-->|_Requested by .*_)\s*$")
 TRAILER = re.compile(r"^[A-Za-z][A-Za-z0-9-]*: \S")
+CLAUDE_LINE = re.compile(
+    r"^\s*(?:[*-]\s+)?(?:"
+    r"Co-Authored-By:.*(?:claude|anthropic)"
+    r"|Claude-Session:"
+    r"|(?:\W+\s*)?Generated with \[?Claude Code"
+    r"|<?https://claude\.ai/code/session_\S*>?\s*$"
+    r")",
+    re.IGNORECASE,
+)
 MENTION = re.compile(r"(?<![\w`/])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)")
 
 
@@ -55,9 +64,15 @@ def strip_trailers(lines):
     return lines
 
 
+def drop_claude_lines(lines):
+    """Drops Claude attribution lines (Co-Authored-By: Claude, Claude-Session, Generated with Claude Code, session links) wherever they
+    stand: a squash commit carries its commits' trailers in the middle of its body."""
+    return [line for line in lines if not CLAUDE_LINE.match(line)]
+
+
 def split_message(message):
-    """Returns the subject line and the body (trailers removed) of a commit message."""
-    lines = message.replace("\r\n", "\n").split("\n")
+    """Returns the subject line and the body (trailers and Claude attribution removed) of a commit message."""
+    lines = drop_claude_lines(message.replace("\r\n", "\n").split("\n"))
     subject = lines[0].strip()
     body = strip_trailers(lines[1:])
     while body and not body[0].strip():
