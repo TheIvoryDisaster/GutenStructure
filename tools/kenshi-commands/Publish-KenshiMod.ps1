@@ -15,12 +15,13 @@
 #      version, the promotion would publish nothing: skip and name the mods that need a version bump (and What's new entry).
 #   4. Build promote/beta-<stamp> in a temporary worktree: beta with main and release merged in, so main ends up containing release
 #      and the main -> release PR is up to date (release's "Release readiness" check is strict). Push it, PR into main.
-#   5. Wait for the required checks (every check the base branch's rulesets name must have reported and passed), then merge with
-#      your release-debugger bypass (--admin). You can't approve your own PR; the org's branch policy names this bypass as the
-#      owner's route. CI is never bypassed: a red or missing check stops that repo.
+#   5. Wait for the required checks (every check the base branch's rulesets name must have reported and passed), then merge. A repo
+#      whose main and release need no approval (no CODEOWNERS on release) merges as is; where one is needed and you can't approve
+#      your own PR, it merges with your bypass (--admin) if you have one (the org's release-debugger team), else the PR stays open
+#      for a reviewer. CI is never bypassed: a red or missing check stops that repo.
 #      When beta is already in main (an earlier run stopped at main -> release), steps 4 and 5 are skipped.
 #   6. PR main -> release, wait for its checks (Release readiness included), merge with the bypass. release.yml then tags and publishes;
-#      the Workshop Watcher uploads at its next run (or run Update-SteamWorkshop).
+#      the Workshop Watcher uploads at its next run (or run Update-SteamWorkshop now).
 
 $script:KenshiWatcherConfig = Join-Path $env:LOCALAPPDATA 'WorkshopWatcher\config.json'
 
@@ -100,8 +101,12 @@ function Test-KenshiBetaInMain([string]$Path) {
 function Merge-KenshiPr([string]$Repo, [int]$Number, [string]$Base) {
     Write-Host "    waiting for required checks on #$Number ..."
     if (-not (Wait-KenshiPrChecks $Repo $Number $Base)) { Write-Host "    #$Number left open: checks did not pass" -ForegroundColor Red; return $false }
-    gh pr merge $Number -R $Repo --merge --admin | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Host "    #$Number could not be merged" -ForegroundColor Red; return $false }
+    gh pr merge $Number -R $Repo --merge 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        # Refused for a missing approval: an owner with a bypass merges past it; anyone else waits for a reviewer.
+        gh pr merge $Number -R $Repo --merge --admin | Out-Null
+    }
+    if ($LASTEXITCODE -ne 0) { Write-Host "    #$Number could not be merged (it may need another writer's approval)" -ForegroundColor Red; return $false }
     Write-Host "    merged #$Number" -ForegroundColor Green
     return $true
 }
