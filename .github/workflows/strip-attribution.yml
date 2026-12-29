@@ -1,0 +1,57 @@
+# Removes Claude attribution (Co-Authored-By: Claude, Claude-Session, Generated with/by Claude Code, Requested by lines, claude.ai
+# session and project thread links) from the descriptions of TheIvoryDisaster's pull requests (docs/strip-attribution.md). Hourly it
+# reads the pull requests updated in the last two hours; a manual run reads every one and lists them unless "apply" is ticked.
+# Meitou-Modding-Ecosystem goes through the org bot App (MEITOU_BOT_APP_ID, MEITOU_BOT_KEY), TheIvoryDisaster's own repositories through
+# GUTENSTRUCTURE_ADMIN_TOKEN; either is skipped without its secret. Scheduled runs fire only from the default branch.
+name: Strip attribution
+
+on:
+  schedule:
+    - cron: '22 * * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Write the changes (otherwise only list them)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strip-attribution
+  cancel-in-progress: false
+
+jobs:
+  strip:
+    environment: Default
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HAS_APP: ${{ secrets.MEITOU_BOT_APP_ID != '' && secrets.MEITOU_BOT_KEY != '' }}
+      HAS_ADMIN: ${{ secrets.GUTENSTRUCTURE_ADMIN_TOKEN != '' }}
+      SINCE: ${{ github.event_name == 'schedule' && '--since 2' || '' }}
+      APPLY: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: app
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.MEITOU_BOT_APP_ID }}
+          private-key: ${{ secrets.MEITOU_BOT_KEY }}
+          owner: Meitou-Modding-Ecosystem
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Organization
+        if: env.HAS_APP == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 scripts/strip_attribution.py run --owner Meitou-Modding-Ecosystem --author TheIvoryDisaster $SINCE $APPLY
+      - name: Personal repositories
+        if: env.HAS_ADMIN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GUTENSTRUCTURE_ADMIN_TOKEN }}
+        run: python3 scripts/strip_attribution.py run --owner TheIvoryDisaster --author TheIvoryDisaster $SINCE $APPLY
