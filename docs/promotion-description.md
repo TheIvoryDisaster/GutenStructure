@@ -3,7 +3,8 @@
 Every pull request into `main` or `release` gets its description written from its commit messages, and rewritten on every push.
 
 - One bullet per commit subject, in the order subjects first appear, with the short SHAs of every commit carrying it and each distinct
-  commit body indented under it. Merge commits are left out; git trailers (`Co-Authored-By`, `Claude-Session`, ...) are dropped; `@names`
+  commit body indented under it. Merge commits are left out; a final paragraph of git trailers is dropped, and Claude attribution
+  (`Co-Authored-By: Claude`, `Claude-Session`, `Generated with Claude Code`, session links) wherever it stands; `@names`
   are put in code so nobody is notified.
 - The generated part sits between `<!-- promotion-description:start -->` and `<!-- promotion-description:end -->`. Text above the start
   marker and below the end marker is kept. The first run keeps only the leading project attribution lines and replaces the rest: write
