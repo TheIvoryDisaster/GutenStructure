@@ -17,6 +17,7 @@
     { "first": 5400, "mod": "apprenticeship.mod", "repo": "Meitou-Modding-Ecosystem/Apprenticeship" },
     { "first": 5500, "mod": "chocolate.robotics", "repo": "Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion" },
     { "first": 5600, "mod": "repopulate.the.wasteland", "repo": "Meitou-Modding-Ecosystem/RepopulateTheWasteland" },
+    { "first": 5700, "mod": "excavation", "repo": "Meitou-Modding-Ecosystem/kenshi-excavation" },
     { "first": 5800, "mod": "threeleggedbonedog.mod", "repo": "Meitou-Modding-Ecosystem/RustandRum" },
     { "first": 7300, "mod": "fiefdom", "repo": "teppuM/meitou-fiefdom" }
   ],
