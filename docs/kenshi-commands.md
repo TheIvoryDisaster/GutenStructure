@@ -15,7 +15,8 @@ command; a profile dot-sources it. They use the PC's `gh` login and store no cre
 - `Publish-KenshiMod`: `-Root` (default `$env:USERPROFILE\source\repos`), `-Stage Main|Release` (default `Release`), `-Only <repo names>`,
   `-Repo <owner/name>` (repos the Workshop Watcher doesn't list; default the `KENSHI_PUBLISH_REPOS` environment variable, comma
   separated), `-DryRun`. Needs `gh`, and the Workshop Watcher's `config.json` or extra repos. A repo whose release is published by a
-  hand-run workflow still needs that run after the promotion.
+  hand-run workflow still needs that run after the promotion. Names each mod clone under `-Root` of a listed owner that neither list
+  includes.
 - `Update-KenshiMod`: `-Root` (same default), `-Owner <GitHub owners>` (default the `KENSHI_MOD_OWNERS` environment variable, comma
   separated, else `Meitou-Modding-Ecosystem`), `-Force` (build unchanged repos too), `-FullSpeed` (no throttling), `-BuildThreads` (default two thirds of the logical processors),
   `-CooldownSeconds` (default 10). Installs into `KENSHI_PATH`, else the default Steam folder.

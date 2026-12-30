@@ -45,6 +45,12 @@ function Get-KenshiPublishRepos([string]$ConfigJson, [string[]]$Repo) {
     return @($all | Sort-Object -Unique)
 }
 
+# True for a clone that holds a mod: a meitou.json at its top or one folder down.
+function Test-KenshiModClone([string]$Path) {
+    if (Test-Path (Join-Path $Path 'meitou.json')) { return $true }
+    return @(Get-ChildItem -Path $Path -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'meitou.json') }).Count -gt 0
+}
+
 function Get-KenshiModTag([string]$Id, [string]$Version) { return (($Id -replace '\.', '-') + '-v' + $Version) }
 
 # The check names a branch's rulesets require, from the JSON of GET repos/<repo>/rules/branches/<branch>.
@@ -146,17 +152,19 @@ function Publish-KenshiMod {
         if ($Only -and ($Only -notcontains $name.Split('/')[1])) { continue }
         $clones[$name] = $null
     }
+    $leftOut = @()
     foreach ($dir in Get-ChildItem -Directory -Path $Root | Sort-Object Name) {
         if (-not (Test-Path (Join-Path $dir.FullName '.git'))) { continue }
         $url = git -C $dir.FullName remote get-url origin 2>$null
         if (-not $url -or $url -notmatch 'github\.com') { continue }
         $hit = $clones.Keys | Where-Object { $url -match ('(?i)github\.com[/:]' + [regex]::Escape($_) + '(\.git)?/?$') } | Select-Object -First 1
         if (-not $hit) {
-            # Renamed repo (origin still has the old name): ask GitHub only for URLs in a watched owner.
+            # Renamed repo (origin still has the old name), or a mod repo left out: ask GitHub only for URLs in a listed owner.
             $owner = ($url -replace '(?i)^.*github\.com[/:]([^/]+)/.*$', '$1')
-            if (-not ($clones.Keys | Where-Object { $_ -like "$owner/*" })) { continue }
+            if (-not ($watched | Where-Object { $_ -like "$owner/*" })) { continue }
             $resolved = Get-KenshiRepoName $url
             if ($resolved -and $clones.Contains($resolved)) { $hit = $resolved }
+            elseif ($resolved -and -not $Only -and $watched -notcontains $resolved -and (Test-KenshiModClone $dir.FullName)) { $leftOut += $resolved }
         }
         if (-not $hit) { continue }
         $onBeta = (git -C $dir.FullName branch --show-current) -eq 'beta'
@@ -174,6 +182,9 @@ function Publish-KenshiMod {
         $clones[$name] = $dest
     }
     Write-Host "$($clones.Count) repos$(if ($DryRun) { ' (dry run)' })" -ForegroundColor Cyan
+    foreach ($name in @($leftOut | Sort-Object -Unique)) {
+        Write-Host "  left out: $name (not in the Workshop Watcher's list; add it with -Repo or KENSHI_PUBLISH_REPOS)" -ForegroundColor Yellow
+    }
 
     $summary = @()
     foreach ($target in @($clones.Keys | Sort-Object)) {

@@ -82,6 +82,16 @@ Describe 'Publish-KenshiMod' {
         }
     }
 
+    It 'knows a mod clone by its meitou.json, at the top or one folder down' {
+        $top = Join-Path $TestDrive 'top'; New-Item -ItemType Directory -Path $top | Out-Null; Set-Content (Join-Path $top 'meitou.json') '{}'
+        $nested = Join-Path $TestDrive 'nested'; New-Item -ItemType Directory -Path (Join-Path $nested 'Mod') -Force | Out-Null
+        Set-Content (Join-Path $nested 'Mod/meitou.json') '{}'
+        $plain = Join-Path $TestDrive 'plain'; New-Item -ItemType Directory -Path (Join-Path $plain 'docs') -Force | Out-Null
+        Test-KenshiModClone $top | Should -BeTrue
+        Test-KenshiModClone $nested | Should -BeTrue
+        Test-KenshiModClone $plain | Should -BeFalse
+    }
+
     It 'has no repos without a config, -Repo or KENSHI_PUBLISH_REPOS' {
         $saved = $env:KENSHI_PUBLISH_REPOS
         try {
