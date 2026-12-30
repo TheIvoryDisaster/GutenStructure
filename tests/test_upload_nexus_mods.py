@@ -54,6 +54,18 @@ class UploadNexusModsTests(unittest.TestCase):
         """Every use of a secret in the job is the declared key."""
         self.assertEqual(set(re.findall(r'secrets\.(\w+)', WORKFLOW.read_text().split('jobs:', 1)[1])), {'NEXUS_API_KEY'})
 
+    def test_no_expressions_in_reusable_descriptions(self):
+        """GitHub evaluates ${{ }} in a workflow_call description and refuses the whole called workflow (no job runs) when it
+        names a context that is not allowed there, such as secrets."""
+        for path in sorted((ROOT / '.github' / 'workflows').glob('*.yml')):
+            call = (yaml.safe_load(path.read_text()).get(True) or {})
+            call = call.get('workflow_call') if isinstance(call, dict) else None
+            if not isinstance(call, dict):
+                continue
+            for kind in ('inputs', 'secrets', 'outputs'):
+                for name, spec in (call.get(kind) or {}).items():
+                    self.assertNotIn('${{', str((spec or {}).get('description', '')), f'{path.name} {kind}.{name}')
+
 
 if __name__ == '__main__':
     unittest.main()
