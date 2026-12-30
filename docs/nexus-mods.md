@@ -46,6 +46,10 @@ A mod's `release.yml` calls it after its `release` job, at the same GutenStructu
       tag: ${{ needs.release.outputs.tag }}
       file-id: ${{ vars.NEXUS_FILE_ID }}
       mod-id: ${{ vars.NEXUS_MOD_ID }}
+    secrets:
+      NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
 ```
 
-No `secrets:` line: the job reads the key from the `nexus-mods` environment.
+Pass only `NEXUS_API_KEY`, never `secrets: inherit`. A reusable workflow sees no secret its caller does not name, environment secrets
+included: without the line the upload job runs in `nexus-mods` and still finds no key. The value comes from that environment, since the
+caller's own job has none.
