@@ -1,13 +1,14 @@
 # Removes Claude attribution (Co-Authored-By: Claude, Claude-Session, Generated with/by Claude Code, Requested by lines, claude.ai
-# session and project thread links) from the descriptions of TheIvoryDisaster's pull requests (docs/strip-attribution.md). Hourly it
-# reads the pull requests updated in the last two hours; a manual run reads every one and lists them unless "apply" is ticked.
+# session and project thread links) from the descriptions of TheIvoryDisaster's pull requests (docs/strip-attribution.md). Every
+# 15 minutes it reads the pull requests updated in the last 72 hours, since GitHub drops many scheduled runs (hourly ones came 8 hours
+# apart); a manual run reads every one and lists them unless "apply" is ticked.
 # Meitou-Modding-Ecosystem goes through the org bot App (MEITOU_BOT_APP_ID, MEITOU_BOT_KEY), TheIvoryDisaster's own repositories through
 # GUTENSTRUCTURE_ADMIN_TOKEN; either is skipped without its secret. Scheduled runs fire only from the default branch.
 name: Strip attribution
 
 on:
   schedule:
-    - cron: '22 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       apply:
@@ -30,7 +31,7 @@ jobs:
     env:
       HAS_APP: ${{ secrets.MEITOU_BOT_APP_ID != '' && secrets.MEITOU_BOT_KEY != '' }}
       HAS_ADMIN: ${{ secrets.GUTENSTRUCTURE_ADMIN_TOKEN != '' }}
-      SINCE: ${{ github.event_name == 'schedule' && '--since 2' || '' }}
+      SINCE: ${{ github.event_name == 'schedule' && '--since 72' || '' }}
       APPLY: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
