@@ -64,5 +64,8 @@
   "policy_version": 7,
   "release_bypass_team": "release-debugger",
   "codeowner_self_merge_team": "super-maintainers",
+  "direct_push_teams": {
+    "Meitou-Modding-Ecosystem/Kenshi-Wiki": "kenshi-wiki-pushers"
+  },
   "branch_policy": "sandbox-development-and-upstream-production"
 }
