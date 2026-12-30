@@ -11,9 +11,7 @@ build, so mods are always developed against the Meitou that testers run. It foll
 name: Engine update
 on:
   schedule:
-    - cron: '23 */3 * * *'
-  push:
-    branches: [beta]
+    - cron: '7 8,9 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,8 +29,10 @@ jobs:
       app-key: ${{ secrets.MEITOU_BOT_KEY }}
 ```
 
-GitHub delays or drops scheduled runs under load (some days the schedule fires once), so the caller also runs on each push to `beta`:
-every merge checks for a newer Meitou. A repository with only `main` uses `main` there and in `base`.
+Engine moves run once a night, 08:07 UTC (3:07 AM New York in winter, 4:07 AM in summer), so their CI never competes with the day's
+work for the org's runners. The 09:07 run only matters when GitHub dropped the first (it drops scheduled runs under load); after a move it
+finds the engine current and ends. Run it by hand (`workflow_dispatch`) for a move that can't wait. A repository with only `main` uses
+`base: main`.
 
 Secrets `app-id`/`app-key` (optional, passed by name, never `secrets: inherit`): the org bot GitHub App (org secrets `MEITOU_BOT_APP_ID`,
 `MEITOU_BOT_KEY`; Contents and Pull requests read/write). With them the PR is opened with the App's token, so the caller's `pull_request`
