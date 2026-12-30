@@ -78,7 +78,7 @@ A framework in a private repository can't be locked: the build downloads release
    `package-meitou-mod`, `engine-update`, `meitou-compat`):
    ```yaml
    with:
-     framework-repository: TheIvoryDisaster/RepopulateTheWasteland
+     framework-repository: Meitou-Modding-Ecosystem/RepopulateTheWasteland
      framework-project: RepopulateTheWasteland/RepopulateTheWasteland.csproj
    secrets:
      framework-token: ${{ secrets.RTW_READ_TOKEN }}

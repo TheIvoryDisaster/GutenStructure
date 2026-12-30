@@ -5,15 +5,17 @@ command; a profile dot-sources it. They use the PC's `gh` login and store no cre
 
 | Command | What it does |
 | --- | --- |
-| `Publish-KenshiMod` | Promotes beta -> main -> release in every repo the [Workshop Watcher](workshop-watcher.md) publishes, when beta holds something no production release has, and merges each promotion PR with the owner's bypass once its required checks pass. Skips, and names the mod, when the version in `meitou.json` already has a release tag. Carries on at main -> release when beta is already in main. |
-| `Update-KenshiMod` | Pulls every Kenshi mod repo in the repos folder on its integration branch, then builds and installs the ones that changed. Skips repos with uncommitted work, and doesn't build a pull that only moves the engine pin. |
+| `Publish-KenshiMod` | Promotes beta -> main -> release in every repo the [Workshop Watcher](workshop-watcher.md) publishes, when beta holds something no production release has, and merges each promotion PR once every check the base branch's rulesets require has reported and passed: as is where no approval is needed, else with your bypass if you have one (otherwise the PR waits for a reviewer). Skips, and names the mod, when the version in `meitou.json` already has a release tag. Carries on at main -> release when beta is already in main. |
+| `Update-KenshiMod` | Pulls every Kenshi mod repo in the repos folder on its integration branch, then builds and installs the ones that changed. A repo counts when it is a Meitou mod repo (an engine submodule from MeitouClient, or a top-level folder with `meitou.json`), belongs to one of the owners (`-Owner`), or is GutenStructure. Skips repos with uncommitted work, and doesn't build a pull that only moves the engine pin. In fork engine mode the first repo builds the shared MeitouClient clone and the rest only read it ([shared engine](shared-engine.md)). |
+| `Update-SteamWorkshop` | Runs the installed Workshop Watcher now instead of at its next scheduled run; arguments go to its `run` command (`-DryRun`, `-Force -ItemId <id>`). |
 | `Start-Kenshi` (alias `Run-Kenshi`) | Builds the local MeitouClient clone and starts the game or the launcher. |
 
 ## Parameters
 
 - `Publish-KenshiMod`: `-Root` (default `$env:USERPROFILE\source\repos`), `-Stage Main|Release` (default `Release`), `-Only <repo names>`,
   `-DryRun`. Needs `gh` and the Workshop Watcher's `config.json`.
-- `Update-KenshiMod`: `-Root` (same default), `-Force` (build unchanged repos too), `-FullSpeed` (no throttling), `-BuildThreads` (default two thirds of the logical processors),
+- `Update-KenshiMod`: `-Root` (same default), `-Owner <GitHub owners>` (default the `KENSHI_MOD_OWNERS` environment variable, comma
+  separated, else `Meitou-Modding-Ecosystem`), `-Force` (build unchanged repos too), `-FullSpeed` (no throttling), `-BuildThreads` (default two thirds of the logical processors),
   `-CooldownSeconds` (default 10). Installs into `KENSHI_PATH`, else the default Steam folder.
 - `Start-Kenshi`:
   - build: `-Debug` (default Release), `-NoBuild`, `-Launcher`, `-Engine Fork|Upstream|Release|<fork branch>`, `-Path` (default
@@ -23,13 +25,18 @@ command; a profile dot-sources it. They use the PC's `gh` login and store no cre
 
 ## Install
 
-Add these lines to both profiles (`notepad $PROFILE` in Windows PowerShell and in PowerShell 7), with the path of your GutenStructure clone:
+Needs Git, the [.NET SDK](https://dotnet.microsoft.com/download) the mods build with, and the GitHub CLI signed in (`gh auth login`).
+`Publish-KenshiMod` and `Update-SteamWorkshop` also need the [Workshop Watcher](workshop-watcher.md) installed.
+
+From a mod repo made from MeitouModTemplate, run `powershell -ExecutionPolicy Bypass -File tools\Install-KenshiCommands.ps1`: it clones
+GutenStructure beside the repo when there is none, then runs the installer below. From a GutenStructure clone:
 
 ```powershell
-$kenshiCommands = "$env:USERPROFILE\source\repos\GutenStructure\tools\kenshi-commands"
-. "$kenshiCommands\Publish-KenshiMod.ps1"
-. "$kenshiCommands\Update-KenshiMod.ps1"
-. "$kenshiCommands\Start-Kenshi.ps1"
+powershell -ExecutionPolicy Bypass -File tools\kenshi-commands\Install-KenshiCommands.ps1
 ```
+
+It adds one marked block to both shells' profiles (`profile.ps1` in `Documents\WindowsPowerShell` and `Documents\PowerShell`) that loads
+the four commands from that clone; open a new PowerShell window to use them. `-Uninstall` removes the block. A profile that already loads
+`tools\kenshi-commands` by hand is left as it is.
 
 `Update-KenshiMod` pulls GutenStructure too, so the commands stay current; a new PowerShell window loads the change.

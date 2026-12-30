@@ -34,16 +34,18 @@ class UpstreamSourceTests(unittest.TestCase):
 
 
 class EngineUpdateCallerTests(unittest.TestCase):
-    def test_documented_caller_runs_on_beta_pushes(self):
-        """Scheduled runs are dropped under load; a merge into beta must still look for a newer Meitou."""
+    def test_documented_caller_moves_the_engine_only_at_night(self):
+        """Engine moves run nightly with a backup hour for a dropped run, never on a merge into beta, where their CI held up the day's work."""
         doc = (ROOT / 'docs' / 'engine-update.md').read_text()
         block = re.search(r'```yaml\n(.*?)```', doc, re.S).group(1)
         caller = yaml.safe_load(block)
         triggers = caller[True] if True in caller else caller['on']  # PyYAML reads a bare `on` key as True
-        self.assertIn('schedule', triggers)
         self.assertIn('workflow_dispatch', triggers)
-        self.assertEqual(triggers['push'], {'branches': ['beta']})
-
+        self.assertNotIn('push', triggers)
+        minute, hours, *rest = triggers['schedule'][0]['cron'].split()
+        self.assertEqual(rest, ['*', '*', '*'])
+        self.assertEqual(len(hours.split(',')), 2, 'a second hour covers a night GitHub drops the first run')
+        self.assertTrue(all(6 <= int(hour) <= 10 for hour in hours.split(',')), 'the runs fall in the New York night')
 
 if __name__ == '__main__':
     unittest.main()

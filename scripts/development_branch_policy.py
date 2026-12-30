@@ -1,20 +1,20 @@
-"""Owner-approved development and production branch policy, revision 6 (docs/branch-policy.md is the source of truth)."""
+"""Owner-approved development and production branch policy, revision 7 (docs/branch-policy.md is the source of truth)."""
 import copy
 from scripts.apply_release_policy import discover_repositories, optional, GitHubFailure
 from scripts.branch_policy import ORG, TEAM, ruleset
 from scripts.interim_review_policy import TEAM_ID, CUSTOM_CHECKS, review, capability_probe
-from scripts.release_gate import RELEASE_TEAM, RELEASE_TEAM_ID, release_bypass
+from scripts.release_gate import RELEASE_TEAM, RELEASE_TEAM_ID, release_bypass, needs_approval
 
 SAFETY = 'Meitou mandatory PR and CI'
 BETA = 'Meitou beta maintainer review'
 STABLE = 'Meitou main and release approval'
 NAMES = {SAFETY, BETA, STABLE, 'Meitou production compatibility'}
 BRANCHES = ('beta', 'main', 'release')
-VERSION = 6
+VERSION = 7
 
 
-def policies(checks, release_team_id):
-    """Development CI on beta/main; production compatibility on release."""
+def policies(checks, release_team_id, approvals=0):
+    """Development CI on beta/main; production compatibility on release; <approvals> on main and release (1 with CODEOWNERS)."""
     if not checks:
         raise ValueError('A mandatory CI context is required')
     required=[]
@@ -30,9 +30,8 @@ def policies(checks, release_team_id):
     required = [c for c in required if c['context'] not in ('Release readiness', 'Development readiness')]
     required.append({'context': 'Development readiness', 'integration_id': 15368})
     stable_review = copy.deepcopy(pr)
-    # One approval including code owners: an author cannot approve their own PR, so one is the other maintainer's.
-    stable_review['parameters'].update(required_approving_review_count=1,
-        require_code_owner_review=True, dismiss_stale_reviews_on_push=True)
+    # A repository with CODEOWNERS needs one approval from anyone with write access but the author, a code owner or not.
+    stable_review['parameters'].update(required_approving_review_count=approvals, dismiss_stale_reviews_on_push=approvals > 0)
     return [ruleset(SAFETY,list(BRANCHES),[
         {'type':'deletion'},{'type':'non_fast_forward'},pr,
         {'type':'required_status_checks','parameters':{'strict_required_status_checks_policy':False,
@@ -92,7 +91,8 @@ def synchronize(api, plan, apply=False):
         for rule in [r for rs in existing for r in rs['rules'] if r['type']=='required_status_checks']:
             checks.extend(c for c in rule['parameters']['required_status_checks'] if c['context'] not in CUSTOM_CHECKS)
         if not checks:checks=item['checks']
-        desired=policies(checks,release_team_id)
+        approvals=int(needs_approval(lambda path:optional(api,path),repo,meta['default_branch']))
+        desired=policies(checks,release_team_id,approvals)
         operations=[]
         for slug in grants:operations.append(('PUT',f'orgs/{ORG}/teams/{slug}/repos/{repo}',{'permission':'push'}))
         for wanted in desired:
@@ -127,7 +127,7 @@ def synchronize(api, plan, apply=False):
                 result=api(path,method=method,body=body)
                 if body and body.get('name') in NAMES:
                     validate_policy(api(f'repos/{repo}/rulesets/{result["id"]}'),body)
-        report.append({'repository':repo,'applied':apply,'checks':desired[0]['rules'][-1]['parameters']['required_status_checks'],
+        report.append({'repository':repo,'applied':apply,'approvals':desired[2]['rules'][0]['parameters']['required_approving_review_count'],'checks':desired[0]['rules'][-1]['parameters']['required_status_checks'],
                        'operations':operations})
     # Templates do not inherit repository settings. Daily discovery provides the free-tier fallback.
     try:

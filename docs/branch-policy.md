@@ -1,28 +1,31 @@
 # Organization branch policy
 
-Applies to every Meitou-Modding-Ecosystem repo. **This table is the owner's approved design (2026-11-25). Change it only when the owner
-asks; code, other docs and agents follow it, not the reverse.**
+Applies to every Meitou-Modding-Ecosystem repo. **This table is the owner's approved design (2026-11-25, approvals changed 2026-12-28).
+Change it only when the owner asks; code, other docs and agents follow it, not the reverse.**
 
 | Branch | Purpose | Required CI | Review policy |
 | --- | --- | --- | --- |
 | beta | Integrate development using sandbox hooks | Sandbox build, tests, Play deployment, applicable code scanning (`Development readiness`) | PR required, zero approvals |
-| main | Assemble and review a release candidate | Same development checks as beta | PR required, **one** approval including code owners |
-| release | Publish a production version | Development checks, upstream source compatibility, supported release compatibility, complete package validation (`Release readiness`) | PR required, **one** approval including code owners |
+| main | Assemble and review a release candidate | Same development checks as beta | PR required; zero approvals, or **one** in a collaborative repo |
+| release | Publish a production version | Development checks, upstream source compatibility, supported release compatibility, complete package validation (`Release readiness`) | PR required; zero approvals, or **one** in a collaborative repo |
 | Ordinary branches (feature, master, fork) | Work in progress | None | No protection |
 
-One approval, not two: authors can't approve their own PRs, so one approval is the other maintainer's. A mod matures on `main` while its
+A collaborative repo is one with a CODEOWNERS file (`.github/`, root or `docs/`) on its `release` branch, or on its default branch where it
+has no `release`; who the file names doesn't matter. Its one approval comes from anyone with write access but the author (GitHub never
+counts an author's own), a code owner or not. A solo repo has no CODEOWNERS file. The marker is read from `release` so that removing it has
+to pass the approval on its way there. A mod matures on `main` while its
 engine hooks await upstream adoption; promotion to `release` is the compatibility boundary. The owner's `release-debugger` team (one person)
 may bypass the main/release approval through a PR when necessary; CI is never bypassed, and GitHub logs each bypass in the ruleset insights.
 
 ## Enforcement structure
 
-`scripts/development_branch_policy.py` (revision 6 in `backlog/releases.json`) implements the table as four rulesets per repo:
+`scripts/development_branch_policy.py` (revision 7 in `backlog/releases.json`) implements the table as four rulesets per repo:
 
 - **Meitou mandatory PR and CI**: beta/main/release; PR required, `Development readiness` (plus any existing build/security checks)
   required, force-push and deletion blocked, no bypass.
 - **Meitou beta maintainer review**: beta; zero approvals.
-- **Meitou main and release approval**: main/release; one approval including code owners, stale approvals dismissed; `release-debugger`
-  PR-only bypass.
+- **Meitou main and release approval**: main/release; one approval in a collaborative repo (stale approvals dismissed), else zero;
+  `release-debugger` PR-only bypass.
 - **Meitou production compatibility**: release; `Release readiness` required, no bypass.
 
 Independent security rules (code scanning, signatures) are kept. `release-debugger` is pinned by ID (`RELEASE_TEAM_ID` = 20828147 in
@@ -31,7 +34,7 @@ grants nothing until the ID is updated through a PR.
 
 ## Current and future repositories
 
-The authoritative configuration is `backlog/releases.json` revision 6, implemented in `scripts/development_branch_policy.py`. **Configure release branch protections** runs hourly at minute 17 on GutenStructure main, and can be dispatched manually (organization, preview first, then apply). It discovers live public repositories under immutable org ID 357134506, including new repos and renames; the selected team receives repository write access if needed. Existing CI contexts are preserved/deduplicated; new repositories require `Release readiness` unless explicitly configured otherwise.
+The authoritative configuration is `backlog/releases.json` revision 7, implemented in `scripts/development_branch_policy.py`. **Configure release branch protections** runs hourly at minute 17 on GutenStructure main, and can be dispatched manually (organization, preview first, then apply). It discovers live public repositories under immutable org ID 357134506, including new repos and renames; the selected team receives repository write access if needed. Existing CI contexts are preserved/deduplicated; new repositories require `Release readiness` unless explicitly configured otherwise.
 
 GitHub repository templates do **not** inherit rulesets, team assignments, environment settings or branches other than the default. MeitouModTemplate's `.github/workflows/branches.yml` creates `beta`, `main` and `release` on a new repo's first push (and weekly), with the workflow token, so creating `release` publishes nothing; existing repos without it get the branches by hand the same way (from `beta`, without running workflows). MeitouModTemplate supplies CI/source; scheduled discovery applies policy to each new public repo on its next run (up to about one hour, not immediate). Dispatch reconciliation during onboarding before relying on protected merges. Ensure the organization administration token covers All repositories, repository Administration read/write and Members read. No author build receives this token.
 
@@ -41,6 +44,7 @@ Required branch rules may target branches before they exist. Onboard their sourc
 
 ## Publishing and safe promotion
 
-The central release gate accepts the main/release approval rule above (at least one approval including code owners) for all organization repos. It still requires the current release head, matching tag/source identity and no visible release bypass other than the `release-debugger` PR-only bypass; hidden bypass lists rely on the scoped administration read-back/reconciliation. Historical workflow pins keep their old behavior: upgrade the caller's release gate and isolated publisher pins together through a reviewed PR after central release promotion. No tag or public mod release is created by changing protections.
+The central release gate (`scripts/release_gate.py`) reads the same CODEOWNERS marker and requires an enforced PR rule on `release` with
+at least the approvals the table gives that repo. It still requires the current release head, matching tag/source identity and no visible release bypass other than the `release-debugger` PR-only bypass; hidden bypass lists rely on the scoped administration read-back/reconciliation. Historical workflow pins keep their old behavior: upgrade the caller's release gate and isolated publisher pins together through a reviewed PR after central release promotion. No tag or public mod release is created by changing protections.
 
 GutenStructure is personally owned, outside this org: its PR+CI/zero-reviewer exception is unchanged. The custom App is no longer required. Remove/revoke its unused pilot key/environment/installation only after confirming no other intended consumer; never place it in organization workflows.

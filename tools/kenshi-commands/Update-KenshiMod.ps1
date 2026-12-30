@@ -1,8 +1,9 @@
 # Update-KenshiMod: pulls every Kenshi mod repo in the repos folder, one at a time, and builds and installs
 # the ones that took real changes. Dot-sourced by the Windows PowerShell and PowerShell 7 profiles.
 #
-# A repo counts when its origin URL is in the Meitou-Modding-Ecosystem org, or is GutenStructure,
-# RepopulateTheWasteland or RTWExtensions. A pull that brings only engine moves (github-actions "Move the engine to
+# A repo counts when it is a Meitou mod repo (an engine submodule from MeitouClient, or a top-level folder with meitou.json),
+# when its origin's owner is one of -Owner (default $env:KENSHI_MOD_OWNERS, comma separated, else the Meitou-Modding-Ecosystem
+# org), or when it is GutenStructure (these commands). A pull that brings only engine moves (github-actions "Move the engine to
 # Meitou ..." commits, nightly or release, and their bot merges, touching nothing but the engine submodule) is not built:
 # Directory.Build.rsp stamps the engine references at the mod's floor, so the built mod is the same whatever the pin.
 #
@@ -20,13 +21,32 @@
 #   Update-KenshiMod -Force          build every matching repo, changed or not
 #   Update-KenshiMod -FullSpeed      no throttling (also the stress test after hardware changes)
 #   Update-KenshiMod -Root D:\repos  another repos folder
+#   Update-KenshiMod -Owner MyName,Meitou-Modding-Ecosystem   every repo of these GitHub owners too
 
-function Test-KenshiModRepoUrl([string]$Url) {
+# The GitHub owners whose every repo counts: -Owner, else $env:KENSHI_MOD_OWNERS (comma separated), else the org.
+function Get-KenshiModOwners([string[]]$Owner) {
+    if ($Owner) { return @($Owner | Where-Object { $_ }) }
+    if ($env:KENSHI_MOD_OWNERS) { return @($env:KENSHI_MOD_OWNERS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    return @('Meitou-Modding-Ecosystem')
+}
+
+function Test-KenshiModRepoUrl([string]$Url, [string[]]$Owners = (Get-KenshiModOwners)) {
     if (-not $Url) { return $false }
-    return $Url -match '(?i)github\.com[/:]Meitou-Modding-Ecosystem/' -or
-           $Url -match '(?i)/GutenStructure(\.git)?/?$' -or
-           $Url -match '(?i)/RepopulateTheWasteland(\.git)?/?$' -or
-           $Url -match '(?i)/RTWExtensions(\.git)?/?$'
+    if ($Url -match '(?i)/GutenStructure(\.git)?/?$') { return $true }
+    foreach ($owner in $Owners) {
+        if ($Url -match ('(?i)github\.com[/:]' + [regex]::Escape($owner) + '/')) { return $true }
+    }
+    return $false
+}
+
+# A Meitou mod repo whoever owns it: its engine submodule comes from MeitouClient, or a top-level folder holds meitou.json.
+function Test-KenshiModRepoFolder([string]$Path) {
+    $modules = Join-Path $Path '.gitmodules'
+    if ((Test-Path $modules) -and (Get-Content $modules -Raw) -match '(?i)/MeitouClient[A-Za-z]*(\.git)?(\s|$)') { return $true }
+    foreach ($dir in Get-ChildItem -Directory -Path $Path -ErrorAction SilentlyContinue) {
+        if ($dir.Name -ne 'engine' -and (Test-Path (Join-Path $dir.FullName 'meitou.json'))) { return $true }
+    }
+    return $false
 }
 
 # True when old..new holds nothing but engine moves (nightly or release).
@@ -136,6 +156,7 @@ function Install-KenshiModBuild([string]$Repo) {
 function Update-KenshiMod {
     param(
         [string]$Root = (Join-Path $env:USERPROFILE 'source\repos'),
+        [string[]]$Owner,
         [switch]$Force,
         [switch]$FullSpeed,
         [int]$BuildThreads = (Get-KenshiDefaultBuildThreads),
@@ -147,11 +168,12 @@ function Update-KenshiMod {
         return
     }
 
+    $owners = Get-KenshiModOwners $Owner
     $repos = @()
     foreach ($dir in Get-ChildItem -Directory -Path $Root | Sort-Object Name) {
         if (-not (Test-Path (Join-Path $dir.FullName '.git'))) { continue }
         $url = git -C $dir.FullName remote get-url origin 2>$null
-        if (Test-KenshiModRepoUrl $url) { $repos += $dir }
+        if ((Test-KenshiModRepoUrl $url $owners) -or (Test-KenshiModRepoFolder $dir.FullName)) { $repos += $dir }
     }
     Write-Host "$($repos.Count) Kenshi mod repos under $Root" -ForegroundColor Cyan
 

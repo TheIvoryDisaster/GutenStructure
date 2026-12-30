@@ -1,0 +1,6 @@
+<Project>
+
+  <!-- Replaces Play's PlayBuildEngineInVisualStudio while the shared engine's Release build is current (Meitou.SharedEngine.targets). -->
+  <Target Name="PlayBuildEngineInVisualStudio" />
+
+</Project>
