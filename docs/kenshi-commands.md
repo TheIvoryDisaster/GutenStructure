@@ -5,7 +5,7 @@ command; a profile dot-sources it. They use the PC's `gh` login and store no cre
 
 | Command | What it does |
 | --- | --- |
-| `Publish-KenshiMod` | Promotes beta -> main -> release in every repo the [Workshop Watcher](workshop-watcher.md) publishes, when beta holds something no production release has, and merges each promotion PR once every check the base branch's rulesets require has reported and passed: as is where no approval is needed, else with your bypass if you have one (otherwise the PR waits for a reviewer). Skips, and names the mod, when the version in `meitou.json` already has a release tag. Carries on at main -> release when beta is already in main. |
+| `Publish-KenshiMod` | Promotes beta -> main -> release in every repo the [Workshop Watcher](workshop-watcher.md) publishes and every extra repo (`-Repo`), when beta holds something no production release has, and merges each promotion PR once every check the base branch's rulesets require has reported and passed: as is where no approval is needed, else with your bypass if you have one (otherwise the PR waits for a reviewer). Skips, and names the mod, when the version in `meitou.json` already has a release tag. Carries on at main -> release when beta is already in main. |
 | `Update-KenshiMod` | Pulls every Kenshi mod repo in the repos folder on its integration branch, then builds and installs the ones that changed. A repo counts when it is a Meitou mod repo (an engine submodule from MeitouClient, or a top-level folder with `meitou.json`), belongs to one of the owners (`-Owner`), or is GutenStructure. Skips repos with uncommitted work, and doesn't build a pull that only moves the engine pin. In fork engine mode the first repo builds the shared MeitouClient clone and the rest only read it ([shared engine](shared-engine.md)). |
 | `Update-SteamWorkshop` | Runs the installed Workshop Watcher now instead of at its next scheduled run; arguments go to its `run` command (`-DryRun`, `-Force -ItemId <id>`). |
 | `Start-Kenshi` (alias `Run-Kenshi`) | Builds the local MeitouClient clone and starts the game or the launcher. |
@@ -13,7 +13,9 @@ command; a profile dot-sources it. They use the PC's `gh` login and store no cre
 ## Parameters
 
 - `Publish-KenshiMod`: `-Root` (default `$env:USERPROFILE\source\repos`), `-Stage Main|Release` (default `Release`), `-Only <repo names>`,
-  `-DryRun`. Needs `gh` and the Workshop Watcher's `config.json`.
+  `-Repo <owner/name>` (repos the Workshop Watcher doesn't list; default the `KENSHI_PUBLISH_REPOS` environment variable, comma
+  separated), `-DryRun`. Needs `gh`, and the Workshop Watcher's `config.json` or extra repos. A repo whose release is published by a
+  hand-run workflow still needs that run after the promotion.
 - `Update-KenshiMod`: `-Root` (same default), `-Owner <GitHub owners>` (default the `KENSHI_MOD_OWNERS` environment variable, comma
   separated, else `Meitou-Modding-Ecosystem`), `-Force` (build unchanged repos too), `-FullSpeed` (no throttling), `-BuildThreads` (default two thirds of the logical processors),
   `-CooldownSeconds` (default 10). Installs into `KENSHI_PATH`, else the default Steam folder.
