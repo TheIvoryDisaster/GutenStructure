@@ -32,6 +32,12 @@ Independent security rules (code scanning, signatures) are kept. `release-debugg
 `scripts/release_gate.py`): reconciliation and the release gate accept a bypass only for that ID, so renaming or recreating the team
 grants nothing until the ID is updated through a PR.
 
+Direct pushes are the owner's exception, per repo: `direct_push_teams` in `backlog/releases.json` maps a repository to a team that may
+push straight to `beta` and `main`, past PRs and CI (an "always" bypass on the first three rulesets). Today only Kenshi-Wiki has one,
+`kenshi-wiki-pushers`, which has no `release` branch. Membership is managed in the team; a team that doesn't exist is skipped and listed under
+`direct_push_teams_missing` in the run's report. Any other ruleset on these branches is reduced to its independent security rules with no
+bypass, so a hand-made bypass list is cleared within the hour: change the team or this map instead.
+
 ## Current and future repositories
 
 The authoritative configuration is `backlog/releases.json` revision 7, implemented in `scripts/development_branch_policy.py`. **Configure release branch protections** runs hourly at minute 17 on GutenStructure main, and can be dispatched manually (organization, preview first, then apply). It discovers live public repositories under immutable org ID 357134506, including new repos and renames; the selected team receives repository write access if needed. Existing CI contexts are preserved/deduplicated; new repositories require `Release readiness` unless explicitly configured otherwise.
