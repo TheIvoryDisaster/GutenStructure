@@ -117,7 +117,8 @@ jobs:
           debug=$!
           dotnet build "$CONSUMER-2/FrameworkConsumer.slnx" -c Release -p:MeitouEngineDir="$SHARED/" > release.log 2>&1 || { cat release.log; exit 1; }
           wait $debug || { cat debug.log; exit 1; }
-          written=$(find "$SHARED" -path "$SHARED/.git" -prune -o -type f -newer "$RUNNER_TEMP/before" -print)
+          # A solution's first Debug build leaves a restore cache (obj/Debug/*.assets.cache) once: no assembly, nothing a game locks.
+          written=$(find "$SHARED" -path "$SHARED/.git" -prune -o -type f -newer "$RUNNER_TEMP/before" ! -name '*.assets.cache' -print)
           if [ -n "$written" ]; then echo "written in the shared clone:"; echo "$written"; exit 1; fi
       - name: A moved head builds it again
         working-directory: ${{ env.CONSUMER }}

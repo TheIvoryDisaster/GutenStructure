@@ -53,7 +53,8 @@
           Condition="$([System.String]::Copy('%(ProjectReferenceWithConfiguration.FullPath)').Replace('\', '/').StartsWith('$(_MeitouEngineFull.Replace('\', '/'))'))" />
       <ProjectReferenceWithConfiguration Remove="@(_MeitouEngineReference)" />
       <_MeitouEngineReference>
-        <SetConfiguration>Configuration=Release</SetConfiguration>
+        <!-- The engine's API check hooks GetTargetPath and builds its references: off, as every mod repo's Directory.Build.rsp has it. -->
+        <SetConfiguration>Configuration=Release;ApiCompatValidateAssemblies=false</SetConfiguration>
         <!-- A solution build removes the configuration from projects outside the solution, which would undo the one set above. -->
         <GlobalPropertiesToRemove>$([System.String]::Copy('%(_MeitouEngineReference.GlobalPropertiesToRemove)').Replace('Configuration', ''))</GlobalPropertiesToRemove>
       </_MeitouEngineReference>
