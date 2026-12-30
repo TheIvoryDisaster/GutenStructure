@@ -41,7 +41,7 @@ on:
         default: true
     secrets:
       NEXUS_API_KEY:
-        description: Pass `${{ secrets.NEXUS_API_KEY }}`. Its value comes from the nexus-mods environment of the upload job.
+        description: The caller passes its NEXUS_API_KEY secret by name; the value comes from the upload job's nexus-mods environment.
         required: false
 
 permissions:
