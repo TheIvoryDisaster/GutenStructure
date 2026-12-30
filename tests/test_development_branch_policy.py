@@ -78,3 +78,43 @@ jobs:
                     else:
                         with self.assertRaises(SystemExit):
                             exec(script, {})
+
+
+class DirectPushTeamTests(unittest.TestCase):
+    def test_push_team_bypasses_beta_and_main_rules_only_where_named(self):
+        from scripts.development_branch_policy import push_bypass
+        safety, beta, stable, production = policies(['Release readiness'], 20828147, push_team_id=555)
+        pusher = push_bypass(555)
+        self.assertEqual(pusher['bypass_mode'], 'always')
+        self.assertEqual(safety['bypass_actors'], [pusher])
+        self.assertEqual(beta['bypass_actors'], [pusher])
+        self.assertEqual(stable['bypass_actors'], [{'actor_type': 'Team', 'actor_id': 20828147, 'bypass_mode': 'pull_request'}, pusher])
+        self.assertEqual(production['bypass_actors'], [])
+        for policy in policies(['Release readiness'], 20828147)[:2]:
+            self.assertEqual(policy['bypass_actors'], [])
+
+    def test_missing_or_reserved_team_is_skipped_not_fatal(self):
+        from scripts.development_branch_policy import push_teams
+        from scripts.github_errors import GitHubFailure
+        teams = {'orgs/Meitou-Modding-Ecosystem/teams/pushers': {'id': 555},
+                 'orgs/Meitou-Modding-Ecosystem/teams/release-debugger': {'id': 20828147}}
+        def api(path):
+            if path not in teams:
+                raise GitHubFailure(404)
+            return teams[path]
+        plan = {'direct_push_teams': {'O/A': 'pushers', 'O/B': 'gone', 'O/C': 'release-debugger'}}
+        self.assertEqual(push_teams(api, plan), ({'O/A': 555}, ['O/B', 'O/C']))
+        self.assertEqual(push_teams(api, {}), ({}, []))
+
+    def test_read_back_ignores_bypass_order(self):
+        from scripts.development_branch_policy import validate_policy
+        wanted = policies(['CI'], 20828147, push_team_id=555)[2]
+        actual = dict(wanted, bypass_actors=list(reversed(wanted['bypass_actors'])))
+        validate_policy(actual, wanted)
+        with self.assertRaises(ValueError):
+            validate_policy(dict(wanted, bypass_actors=wanted['bypass_actors'][:1]), wanted)
+
+    def test_plan_names_only_the_wiki(self):
+        import json
+        plan = json.load(open('backlog/releases.json'))
+        self.assertEqual(list(plan['direct_push_teams']), ['Meitou-Modding-Ecosystem/Kenshi-Wiki'])

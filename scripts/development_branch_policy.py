@@ -13,8 +13,15 @@ BRANCHES = ('beta', 'main', 'release')
 VERSION = 7
 
 
-def policies(checks, release_team_id, approvals=0):
-    """Development CI on beta/main; production compatibility on release; <approvals> on main and release (1 with CODEOWNERS)."""
+def push_bypass(team_id):
+    """The owner's direct-push exception: a team that may push to beta and main past PRs and CI (backlog/releases.json direct_push_teams)."""
+    return {'actor_type':'Team','actor_id':team_id,'bypass_mode':'always'}
+
+
+def policies(checks, release_team_id, approvals=0, push_team_id=None):
+    """Development CI on beta/main; production compatibility on release; <approvals> on main and release (1 with CODEOWNERS).
+
+    With push_team_id, that team may push straight to beta and main (only for repositories the plan names)."""
     if not checks:
         raise ValueError('A mandatory CI context is required')
     required=[]
@@ -32,20 +39,39 @@ def policies(checks, release_team_id, approvals=0):
     stable_review = copy.deepcopy(pr)
     # A repository with CODEOWNERS needs one approval from anyone with write access but the author, a code owner or not.
     stable_review['parameters'].update(required_approving_review_count=approvals, dismiss_stale_reviews_on_push=approvals > 0)
+    pushers=[push_bypass(push_team_id)] if push_team_id else []
     return [ruleset(SAFETY,list(BRANCHES),[
         {'type':'deletion'},{'type':'non_fast_forward'},pr,
         {'type':'required_status_checks','parameters':{'strict_required_status_checks_policy':False,
-          'required_status_checks':required}}]),
-        ruleset(BETA,['beta'],[copy.deepcopy(pr)]),
-        ruleset(STABLE,['main','release'],[stable_review],[release_bypass(release_team_id)]),
+          'required_status_checks':required}}],copy.deepcopy(pushers)),
+        ruleset(BETA,['beta'],[copy.deepcopy(pr)],copy.deepcopy(pushers)),
+        ruleset(STABLE,['main','release'],[stable_review],[release_bypass(release_team_id)]+copy.deepcopy(pushers)),
         ruleset('Meitou production compatibility',['release'],[
             {'type':'required_status_checks','parameters':{'strict_required_status_checks_policy':True,
              'required_status_checks':[{'context':'Release readiness','integration_id':15368}]}}])]
 
 
+def sorted_actors(actors):
+    return sorted((a.get('actor_type'),a.get('actor_id'),a.get('bypass_mode')) for a in actors)
+
+
+def push_teams(api, plan):
+    """Resolve the plan's direct-push teams; a missing team leaves that repository without the exception rather than stopping the run."""
+    resolved,missing={},[]
+    for repo,slug in (plan.get('direct_push_teams') or {}).items():
+        team=optional(api,f'orgs/{ORG}/teams/{slug}')
+        if not team or team.get('id') in (TEAM_ID,RELEASE_TEAM_ID):
+            missing.append(repo)
+            continue
+        resolved[repo]=team['id']
+    return resolved,missing
+
+
 def validate_policy(actual, wanted):
-    for field in ('name','target','enforcement','bypass_actors','conditions'):
+    for field in ('name','target','enforcement','conditions'):
         if actual.get(field)!=wanted[field]:raise ValueError('Policy read-back mismatch: '+field)
+    if sorted_actors(actual.get('bypass_actors') or [])!=sorted_actors(wanted['bypass_actors']):
+        raise ValueError('Policy read-back mismatch: bypass_actors')
     for rule in wanted['rules']:
         candidate=next((r for r in actual['rules'] if r['type']==rule['type']),None)
         if candidate is None:raise ValueError('Missing required rule')
@@ -66,6 +92,7 @@ def synchronize(api, plan, apply=False):
         raise ValueError('Unexpected release bypass team')
     release_members=api(f'orgs/{ORG}/teams/{RELEASE_TEAM}/members?per_page=100')
     if not release_members or len(release_members)>=100:raise ValueError('Incomplete release team member inventory')
+    pushers,missing_pushers=push_teams(api,plan)
     configured={r['repository']:r for r in plan['repositories']}
     selected=discover_repositories(api,[])
     for item in selected:
@@ -92,7 +119,7 @@ def synchronize(api, plan, apply=False):
             checks.extend(c for c in rule['parameters']['required_status_checks'] if c['context'] not in CUSTOM_CHECKS)
         if not checks:checks=item['checks']
         approvals=int(needs_approval(lambda path:optional(api,path),repo,meta['default_branch']))
-        desired=policies(checks,release_team_id,approvals)
+        desired=policies(checks,release_team_id,approvals,pushers.get(repo))
         operations=[]
         for slug in grants:operations.append(('PUT',f'orgs/{ORG}/teams/{slug}/repos/{repo}',{'permission':'push'}))
         for wanted in desired:
@@ -138,4 +165,4 @@ def synchronize(api, plan, apply=False):
         org_status='Org rules API unavailable; scheduled discovery applies the same policy to new public repositories.'
     return {'policy_version':VERSION,'team':{'id':TEAM_ID,'members':[m['login'] for m in members]},
             'release_team':{'slug':RELEASE_TEAM,'id':release_team_id,'members':[m['login'] for m in release_members]},
-            'excluded_repositories':[],'organization_policy':org_status,'repositories':report}
+            'excluded_repositories':[],'direct_push_teams_missing':missing_pushers,'organization_policy':org_status,'repositories':report}
