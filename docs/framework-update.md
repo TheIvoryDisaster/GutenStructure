@@ -13,7 +13,7 @@ report. It polls releases on a schedule, so no framework repository needs a toke
 name: Framework update
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '37 9 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,7 +41,7 @@ Repository settings > General > Pull Requests: "Allow auto-merge". With it the j
 a runner while CI waits in the org's queue, which with every repository updating at once is most of a move's time.
 
 - `channel: beta` for every dependent: each framework beta merge publishes an immutable snapshot, so a dependent's tests run against it
-  within 6 hours and a failing PR reports the break before the framework's production release. `release` (the input's default) moves only on
+  in the next nightly run (09:37 UTC, after the frameworks' own 08:07 engine moves) and a failing PR reports the break before the framework's production release. `release` (the input's default) moves only on
   production tags.
 - `base` (default `beta`) must be a branch the repository has: a repository with only `main` sets `base: main`.
 
