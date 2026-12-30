@@ -76,3 +76,53 @@ jobs:
           grep -q "example.sibling" bad-sibling.log || { cat bad-sibling.log; exit 1; }
           rm -r SiblingMod
           cp manifest.good ConsumerMod/meitou.json
+
+  # A standalone engine clone (fork engine mode, docs/shared-engine.md) is built once and then only read: two builds at once write nothing in it.
+  shared-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CONSUMER: ${{ github.workspace }}/../consumer
+      SHARED: ${{ github.workspace }}/../MeitouClient
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 11.0.x
+      - name: Lay out a consumer repository and a shared engine clone beside it
+        run: |
+          cp -r examples/framework-consumer "$CONSUMER"
+          mkdir -p "$CONSUMER/build/gutenstructure"
+          cp -r msbuild "$CONSUMER/build/gutenstructure/msbuild"
+          engine=$(jq -r '.frameworks[0].engine' "$CONSUMER/meitou.lock.json")
+          git clone --quiet --filter=blob:none https://github.com/Meitou-Modding-Ecosystem/MeitouClientSandbox.git "$CONSUMER/engine"
+          git -C "$CONSUMER/engine" checkout --quiet --detach "$engine"
+          git clone --quiet --filter=blob:none https://github.com/Meitou-Modding-Ecosystem/MeitouClientSandbox.git "$SHARED"
+          git -C "$SHARED" checkout --quiet --detach "$engine"
+      - name: The first build builds the shared clone in Release
+        working-directory: ${{ env.CONSUMER }}
+        run: |
+          dotnet build ConsumerMod/ConsumerMod.csproj -p:MeitouEngineDir="$SHARED/" | tee first.log
+          grep -q "building the shared engine" first.log
+          test -f "$SHARED/src/Meitou.Game/obj/Release/meitou-shared-engine.stamp"
+      - name: Later builds, two repositories at once in either configuration, write nothing in it
+        working-directory: ${{ env.CONSUMER }}
+        run: |
+          cp -r "$CONSUMER" "$CONSUMER-2"
+          touch "$RUNNER_TEMP/before"
+          sleep 1
+          dotnet build FrameworkConsumer.slnx -p:MeitouEngineDir="$SHARED/" > debug.log 2>&1 &
+          debug=$!
+          dotnet build "$CONSUMER-2/FrameworkConsumer.slnx" -c Release -p:MeitouEngineDir="$SHARED/" > release.log 2>&1 || { cat release.log; exit 1; }
+          wait $debug || { cat debug.log; exit 1; }
+          written=$(find "$SHARED" -path "$SHARED/.git" -prune -o -type f -newer "$RUNNER_TEMP/before" -print)
+          if [ -n "$written" ]; then echo "written in the shared clone:"; echo "$written"; exit 1; fi
+      - name: A moved head builds it again
+        working-directory: ${{ env.CONSUMER }}
+        run: |
+          sleep 1
+          touch "$SHARED/.git/HEAD"
+          dotnet build ConsumerMod/ConsumerMod.csproj -p:MeitouEngineDir="$SHARED/" | tee moved.log
+          grep -q "building the shared engine" moved.log
