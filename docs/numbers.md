@@ -34,6 +34,7 @@ A framework that takes a number from its dependents, such as Husbandry's `AddSki
 | 5400-5499 | `apprenticeship.mod` | Meitou-Modding-Ecosystem/Apprenticeship |
 | 5500-5599 | `chocolate.robotics` | Meitou-Modding-Ecosystem/ChocolateRoboticsExpansion |
 | 5600-5699 | `repopulate.the.wasteland` | Meitou-Modding-Ecosystem/RepopulateTheWasteland |
+| 5700-5799 | `excavation` | Meitou-Modding-Ecosystem/kenshi-excavation |
 | 7300-7399 | `fiefdom` | teppuM/meitou-fiefdom |
 
 ## Rules
