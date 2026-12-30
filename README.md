@@ -16,6 +16,28 @@ Call `.github/workflows/build-dotnet.yml` or `build-python.yml` from repository 
 
 Mod repositories consume framework releases through `meitou.lock.json` and `msbuild/Meitou.Frameworks.targets`: hash-checked downloads, engine and range checks, and a local-clone override. See [framework lock](docs/framework-lock.md). [Framework update](docs/framework-update.md) moves a lock to new framework releases and merges it when the mod's CI passes. [Versioning](docs/versioning.md) says when a framework bumps its minor version, how dependents set their ranges and `gameVersion`, and what an agent does about a breaking change. The [Meitou compatibility watch](docs/meitou-compat.md) checks each mod daily against the newest Meitou release and nightly, opens an issue on a break, and lifts a `gameVersion` cap when a release breaks nothing. [Engine update](docs/engine-update.md) keeps each mod's engine on the newest upstream Meitou build and raises a mod's floor only when RefCheck finds the floor's release lacks something it calls. [What's new](docs/whats-new.md) is the shared window each published mod shows players after an update, compiled in from `msbuild/WhatsNew`. In fork engine mode, a [shared engine](docs/shared-engine.md) clone is built once and then only read, so builds in several mod repositories at once don't lock its files.
 
+## Branch protection (Meitou-Modding-Ecosystem)
+
+Every public repo in the org gets the same rules, applied hourly by **Configure release branch protections** from this repo's `main`
+([branch policy](docs/branch-policy.md) is the authoritative table).
+
+| Branch | Needs a PR | Required CI | Approvals |
+| --- | --- | --- | --- |
+| `beta` | yes | `Development readiness` (build, tests, Play deploy) | none |
+| `main` | yes | `Development readiness` | none, or one in a collaborative repo |
+| `release` | yes | `Release readiness` (development checks plus upstream and supported-release compatibility and package validation) | none, or one in a collaborative repo |
+| any other branch | no | none | none |
+
+- **Collaborative repo:** one with a CODEOWNERS file (`.github/`, root or `docs/`) on its `release` branch, or on its default branch where
+  it has no `release`. Who the file names doesn't matter. Its approval can come from anyone with write access except the PR's author.
+  A solo repo has no CODEOWNERS file and merges all the way to `release` with no approval.
+- **Changing a repo's kind:** add or delete the CODEOWNERS file and promote it to `release`; the next hourly run applies the new count. A
+  deletion still needs the one approval on its way into `release`.
+- **Bypass:** the owner's `release-debugger` team can merge a main or release PR without its approval. Nothing bypasses the PR or CI.
+- **Meitou releases:** each mod's `meitou-compat.yml` checks it daily against the newest Meitou release, the nightly and its floor.
+- **Release gate:** a mod's `release.yml` pins `release-gate.yml` and `package-meitou-mod.yml` to a GutenStructure release commit. The
+  gate reads the same CODEOWNERS marker, so a repo on an older pin must move to the current release head before its next release.
+
 ## Infrastructure and publishing
 
 - [Build inventory](docs/build-inventory.md)
@@ -53,7 +75,7 @@ Agent instructions: [onboard-repository skill](.agents/skills/onboard-repository
 6. Add tracking issues to `backlog/project.json`; preview then apply **Synchronize Meitou project**. The Projects token is stored in the **Default environment**, not exposed to build jobs.
 7. Enable private Azure artifacts only after the separate broker policy, reader identity, quota checks and reviewed Terraform plan are ready. The current private-artifact audience is **TheIvoryDisaster**.
 
-**Approvals (revision 7):** ordinary branches are unprotected. Beta, main and release require a PR and passing CI with zero approvals; in a repo with a CODEOWNERS file on `release`, main/release need one approval from any other writer, which the owner's `release-debugger` team may bypass through a PR. GitHub Actions has no review bypass. See [branch policy](docs/branch-policy.md).
+**Approvals:** see [Branch protection](#branch-protection-meitou-modding-ecosystem).
 
 **GutenStructure exception:** `main`, `beta` and `release` require PRs and passing CI with **zero required reviewers** and no mandatory code-owner review. Agents may validate and merge routine changes through conceptually grouped PRs. Changes requiring your personal testing must target `beta` and wait for your feedback before promotion to `main` or `release`. You remain the sole administrator; no co-owner is required.
 
