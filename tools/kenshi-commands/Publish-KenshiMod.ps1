@@ -1,13 +1,15 @@
 # Publish-KenshiMod: promotes beta -> main -> release in every Kenshi mod repo that the Workshop Watcher publishes, when beta holds
 # something no production release has. The Workshop Watcher's config.json is the list: add a repo there and this command picks it up.
+# Repos not on the Workshop (yet) are added with -Repo, else $env:KENSHI_PUBLISH_REPOS (owner/name, comma separated).
 #
 #   Publish-KenshiMod              promote every repo that has news (both steps)
 #   Publish-KenshiMod -DryRun      say what it would do, changing nothing
 #   Publish-KenshiMod -Stage Main  stop after beta -> main
 #   Publish-KenshiMod -Only Storage,KenZzz
+#   Publish-KenshiMod -Repo Meitou-Modding-Ecosystem/RTWExtensions   this repo too, though the Workshop Watcher doesn't list it
 #
 # Per repo:
-#   1. Every repo in the Workshop Watcher's config.json. Uses your clone under -Root when there is one (matched by GitHub name, so renamed
+#   1. Every repo in the Workshop Watcher's config.json, and every -Repo. Uses your clone under -Root when there is one (matched by GitHub name, so renamed
 #      repos match), else a cached clone in %LOCALAPPDATA%\KenshiPublish. Repos without beta, main and release are skipped.
 #   2. Compare beta with the newest production release (non-prerelease GitHub release). Changes only to the engine submodule don't
 #      count (the release zip doesn't carry the engine). Nothing else changed: skip.
@@ -30,6 +32,23 @@ function Get-KenshiRepoName([string]$Url) {
     $name = gh repo view $Url --json nameWithOwner -q .nameWithOwner 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     return $name
+}
+
+# The repos to promote: the Workshop Watcher config's (its JSON, or empty when there is none) and the extra ones, -Repo or else
+# $env:KENSHI_PUBLISH_REPOS (comma separated). Each once, as owner/name.
+function Get-KenshiPublishRepos([string]$ConfigJson, [string[]]$Repo) {
+    $watched = @()
+    if ($ConfigJson) { $watched = @(($ConfigJson | ConvertFrom-Json).items | ForEach-Object { $_.repo }) }
+    $extra = @($Repo)
+    if (-not $Repo -and $env:KENSHI_PUBLISH_REPOS) { $extra = @($env:KENSHI_PUBLISH_REPOS -split ',') }
+    $all = @($watched) + @($extra | ForEach-Object { "$_".Trim() }) | Where-Object { $_ -match '^[^/\s]+/[^/\s]+$' }
+    return @($all | Sort-Object -Unique)
+}
+
+# True for a clone that holds a mod: a meitou.json at its top or one folder down.
+function Test-KenshiModClone([string]$Path) {
+    if (Test-Path (Join-Path $Path 'meitou.json')) { return $true }
+    return @(Get-ChildItem -Path $Path -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'meitou.json') }).Count -gt 0
 }
 
 function Get-KenshiModTag([string]$Id, [string]$Version) { return (($Id -replace '\.', '-') + '-v' + $Version) }
@@ -116,10 +135,16 @@ function Publish-KenshiMod {
         [string]$Root = (Join-Path $env:USERPROFILE 'source\repos'),
         [ValidateSet('Main', 'Release')][string]$Stage = 'Release',
         [string[]]$Only,
+        [string[]]$Repo,
         [switch]$DryRun
     )
-    if (-not (Test-Path $script:KenshiWatcherConfig)) { Write-Host "No Workshop Watcher config at $script:KenshiWatcherConfig" -ForegroundColor Red; return }
-    $watched = @((Get-Content $script:KenshiWatcherConfig -Raw | ConvertFrom-Json).items | ForEach-Object { $_.repo } | Sort-Object -Unique)
+    $config = $null
+    if (Test-Path $script:KenshiWatcherConfig) { $config = Get-Content $script:KenshiWatcherConfig -Raw }
+    $watched = Get-KenshiPublishRepos $config $Repo
+    if ($watched.Count -eq 0) {
+        Write-Host "No repos: no Workshop Watcher config at $script:KenshiWatcherConfig, and no -Repo or KENSHI_PUBLISH_REPOS" -ForegroundColor Red
+        return
+    }
 
     # One clone per watched GitHub repo: yours under -Root (prefer one checked out on beta), else a cached one.
     $clones = [ordered]@{}
@@ -127,17 +152,19 @@ function Publish-KenshiMod {
         if ($Only -and ($Only -notcontains $name.Split('/')[1])) { continue }
         $clones[$name] = $null
     }
+    $leftOut = @()
     foreach ($dir in Get-ChildItem -Directory -Path $Root | Sort-Object Name) {
         if (-not (Test-Path (Join-Path $dir.FullName '.git'))) { continue }
         $url = git -C $dir.FullName remote get-url origin 2>$null
         if (-not $url -or $url -notmatch 'github\.com') { continue }
         $hit = $clones.Keys | Where-Object { $url -match ('(?i)github\.com[/:]' + [regex]::Escape($_) + '(\.git)?/?$') } | Select-Object -First 1
         if (-not $hit) {
-            # Renamed repo (origin still has the old name): ask GitHub only for URLs in a watched owner.
+            # Renamed repo (origin still has the old name), or a mod repo left out: ask GitHub only for URLs in a listed owner.
             $owner = ($url -replace '(?i)^.*github\.com[/:]([^/]+)/.*$', '$1')
-            if (-not ($clones.Keys | Where-Object { $_ -like "$owner/*" })) { continue }
+            if (-not ($watched | Where-Object { $_ -like "$owner/*" })) { continue }
             $resolved = Get-KenshiRepoName $url
             if ($resolved -and $clones.Contains($resolved)) { $hit = $resolved }
+            elseif ($resolved -and -not $Only -and $watched -notcontains $resolved -and (Test-KenshiModClone $dir.FullName)) { $leftOut += $resolved }
         }
         if (-not $hit) { continue }
         $onBeta = (git -C $dir.FullName branch --show-current) -eq 'beta'
@@ -154,32 +181,35 @@ function Publish-KenshiMod {
         }
         $clones[$name] = $dest
     }
-    Write-Host "$($clones.Count) watched repos$(if ($DryRun) { ' (dry run)' })" -ForegroundColor Cyan
+    Write-Host "$($clones.Count) repos$(if ($DryRun) { ' (dry run)' })" -ForegroundColor Cyan
+    foreach ($name in @($leftOut | Sort-Object -Unique)) {
+        Write-Host "  left out: $name (not in the Workshop Watcher's list; add it with -Repo or KENSHI_PUBLISH_REPOS)" -ForegroundColor Yellow
+    }
 
     $summary = @()
-    foreach ($repo in @($clones.Keys | Sort-Object)) {
-        $path = $clones[$repo]
+    foreach ($target in @($clones.Keys | Sort-Object)) {
+        $path = $clones[$target]
         Write-Host ""
-        Write-Host "== $repo" -ForegroundColor Cyan
-        if (-not $path) { $summary += "$repo`: no clone"; continue }
+        Write-Host "== $target" -ForegroundColor Cyan
+        if (-not $path) { $summary += "$target`: no clone"; continue }
         $heads = @(git -C $path ls-remote --heads origin beta main release | ForEach-Object { ($_ -split 'refs/heads/')[1] })
         if ($heads.Count -lt 3) {
-            $summary += "$repo`: skipped, no beta/main/release (has: $($heads -join ', '))"
+            $summary += "$target`: skipped, no beta/main/release (has: $($heads -join ', '))"
             Write-Host "  no beta, main and release branches: skipped" -ForegroundColor DarkGray
             continue
         }
         # No --tags: the rolling <slug>-beta prerelease tags move on every beta build and would be refused as clobbering.
         git -C $path fetch -q origin beta main release
-        if ($LASTEXITCODE -ne 0) { $summary += "$repo`: fetch failed"; continue }
+        if ($LASTEXITCODE -ne 0) { $summary += "$target`: fetch failed"; continue }
 
         # 2. News since the newest production release?
-        $latest = gh release list -R $repo --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName'
+        $latest = gh release list -R $target --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName'
         $changed = @()
         if ($latest) {
             git -C $path fetch -q origin "+refs/tags/$latest`:refs/tags/$latest" 2>$null
             $changed = @(git -C $path diff --name-only "$latest" origin/beta | Where-Object { $_ -ne 'engine' })
             if ($changed.Count -eq 0) {
-                $summary += "$repo`: nothing new since $latest"
+                $summary += "$target`: nothing new since $latest"
                 Write-Host "  nothing but engine moves since $latest" -ForegroundColor DarkGray
                 continue
             }
@@ -187,7 +217,7 @@ function Publish-KenshiMod {
         Write-Host "  $($changed.Count) files changed since $(if ($latest) { $latest } else { 'the start (no release yet)' })"
 
         # 3. Would the release publish anything?
-        $tags = @(gh release list -R $repo --exclude-pre-releases --limit 500 --json tagName -q '.[].tagName')
+        $tags = @(gh release list -R $target --exclude-pre-releases --limit 500 --json tagName -q '.[].tagName')
         $fresh = @(); $stale = @(); $released = @()
         foreach ($manifest in git -C $path ls-tree -r --name-only origin/beta | Where-Object { $_ -match '(^|/)meitou\.json$' }) {
             $m = git -C $path show "origin/beta:$manifest" | ConvertFrom-Json
@@ -198,29 +228,29 @@ function Publish-KenshiMod {
             elseif (-not $folder -or @($changed | Where-Object { $_ -like "$folder/*" }).Count -gt 0) { $stale += $tag }
         }
         if ($fresh.Count -eq 0) {
-            $summary += "$repo`: changes but no version bump ($($released -join ', ') already released)"
+            $summary += "$target`: changes but no version bump ($($released -join ', ') already released)"
             Write-Host "  nothing to publish: $($released -join ', ') already released (the version in meitou.json already has a release tag)" -ForegroundColor Yellow
             Write-Host "  only if players get something new: raise the version in meitou.json in a PR into beta, then run this again" -ForegroundColor Yellow
             continue
         }
         Write-Host "  will publish: $($fresh -join ', ')"
         if ($stale.Count -gt 0) { Write-Host "  changed but not bumped (won't publish): $($stale -join ', ')" -ForegroundColor Yellow }
-        if ($DryRun) { $summary += "$repo`: would promote ($($fresh -join ', '))"; continue }
+        if ($DryRun) { $summary += "$target`: would promote ($($fresh -join ', '))"; continue }
 
         # A run that stopped at main -> release already put all of beta into main: carry on from step 6 instead of opening an empty PR.
         if (Test-KenshiBetaInMain $path) {
             Write-Host "  beta is already in main: continuing at main -> release"
-            if ($Stage -eq 'Main') { $summary += "$repo`: already on main"; continue }
-            $toRelease = Open-KenshiPr $repo 'main' 'release' "Release $($fresh -join ', ')"
-            if (-not $toRelease -or -not (Merge-KenshiPr $repo $toRelease 'release')) { $summary += "$repo`: on main, stopped at main -> release (#$toRelease)"; continue }
-            $summary += "$repo`: released $($fresh -join ', ') (#$toRelease)"
+            if ($Stage -eq 'Main') { $summary += "$target`: already on main"; continue }
+            $toRelease = Open-KenshiPr $target 'main' 'release' "Release $($fresh -join ', ')"
+            if (-not $toRelease -or -not (Merge-KenshiPr $target $toRelease 'release')) { $summary += "$target`: on main, stopped at main -> release (#$toRelease)"; continue }
+            $summary += "$target`: released $($fresh -join ', ') (#$toRelease)"
             continue
         }
 
         # 4. Promotion branch: beta + main + release.
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $branch = "promote/beta-$stamp"
-        $work = Join-Path ([IO.Path]::GetTempPath()) "kenshi-promote-$($repo.Split('/')[1])-$stamp"
+        $work = Join-Path ([IO.Path]::GetTempPath()) "kenshi-promote-$($target.Split('/')[1])-$stamp"
         git -C $path worktree add -q --detach $work origin/beta
         $ok = $LASTEXITCODE -eq 0
         if ($ok) {
@@ -229,18 +259,18 @@ function Publish-KenshiMod {
         }
         if ($ok) { git -C $work push -q origin "HEAD:refs/heads/$branch"; $ok = $LASTEXITCODE -eq 0 }
         git -C $path worktree remove --force $work 2>$null
-        if (-not $ok) { $summary += "$repo`: could not build the promotion branch"; continue }
+        if (-not $ok) { $summary += "$target`: could not build the promotion branch"; continue }
 
         # 5. beta -> main.
-        $toMain = Open-KenshiPr $repo $branch 'main' 'Promote beta to main'
-        if (-not $toMain -or -not (Merge-KenshiPr $repo $toMain 'main')) { $summary += "$repo`: stopped at beta -> main (#$toMain)"; continue }
+        $toMain = Open-KenshiPr $target $branch 'main' 'Promote beta to main'
+        if (-not $toMain -or -not (Merge-KenshiPr $target $toMain 'main')) { $summary += "$target`: stopped at beta -> main (#$toMain)"; continue }
         git -C $path push -q origin --delete $branch 2>$null
-        if ($Stage -eq 'Main') { $summary += "$repo`: promoted to main (#$toMain)"; continue }
+        if ($Stage -eq 'Main') { $summary += "$target`: promoted to main (#$toMain)"; continue }
 
         # 6. main -> release.
-        $toRelease = Open-KenshiPr $repo 'main' 'release' "Release $($fresh -join ', ')"
-        if (-not $toRelease -or -not (Merge-KenshiPr $repo $toRelease 'release')) { $summary += "$repo`: on main (#$toMain), stopped at main -> release (#$toRelease)"; continue }
-        $summary += "$repo`: released $($fresh -join ', ') (#$toMain, #$toRelease)"
+        $toRelease = Open-KenshiPr $target 'main' 'release' "Release $($fresh -join ', ')"
+        if (-not $toRelease -or -not (Merge-KenshiPr $target $toRelease 'release')) { $summary += "$target`: on main (#$toMain), stopped at main -> release (#$toRelease)"; continue }
+        $summary += "$target`: released $($fresh -join ', ') (#$toMain, #$toRelease)"
     }
 
     Write-Host ""

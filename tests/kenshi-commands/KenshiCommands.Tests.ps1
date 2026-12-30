@@ -62,6 +62,46 @@ Describe 'Publish-KenshiMod' {
     It 'misses nothing once every required check reported' {
         Get-KenshiMissingChecks @('Release readiness') @('Release readiness', 'describe / describe') | Should -BeNullOrEmpty
     }
+
+    It 'adds -Repo to the Workshop Watcher list' {
+        $config = '{"items":[{"repo":"Meitou-Modding-Ecosystem/Storage"},{"repo":"Meitou-Modding-Ecosystem/Storage"}]}'
+        $repos = Get-KenshiPublishRepos $config @('Meitou-Modding-Ecosystem/RTWExtensions', ' Meitou-Modding-Ecosystem/Storage ')
+        $repos | Should -Be @('Meitou-Modding-Ecosystem/RTWExtensions', 'Meitou-Modding-Ecosystem/Storage')
+    }
+
+    It 'reads KENSHI_PUBLISH_REPOS when there is no -Repo, with or without a Workshop Watcher config' {
+        $saved = $env:KENSHI_PUBLISH_REPOS
+        try {
+            $env:KENSHI_PUBLISH_REPOS = ' Meitou-Modding-Ecosystem/RepopulateTheWasteland , Meitou-Modding-Ecosystem/RTWExtensions,'
+            $both = @('Meitou-Modding-Ecosystem/RepopulateTheWasteland', 'Meitou-Modding-Ecosystem/RTWExtensions')
+            Get-KenshiPublishRepos $null $null | Should -Be $both
+            Get-KenshiPublishRepos '{"items":[]}' @('Owner/Only') | Should -Be @('Owner/Only')
+        }
+        finally {
+            $env:KENSHI_PUBLISH_REPOS = $saved
+        }
+    }
+
+    It 'knows a mod clone by its meitou.json, at the top or one folder down' {
+        $top = Join-Path $TestDrive 'top'; New-Item -ItemType Directory -Path $top | Out-Null; Set-Content (Join-Path $top 'meitou.json') '{}'
+        $nested = Join-Path $TestDrive 'nested'; New-Item -ItemType Directory -Path (Join-Path $nested 'Mod') -Force | Out-Null
+        Set-Content (Join-Path $nested 'Mod/meitou.json') '{}'
+        $plain = Join-Path $TestDrive 'plain'; New-Item -ItemType Directory -Path (Join-Path $plain 'docs') -Force | Out-Null
+        Test-KenshiModClone $top | Should -BeTrue
+        Test-KenshiModClone $nested | Should -BeTrue
+        Test-KenshiModClone $plain | Should -BeFalse
+    }
+
+    It 'has no repos without a config, -Repo or KENSHI_PUBLISH_REPOS' {
+        $saved = $env:KENSHI_PUBLISH_REPOS
+        try {
+            $env:KENSHI_PUBLISH_REPOS = $null
+            Get-KenshiPublishRepos $null $null | Should -BeNullOrEmpty
+        }
+        finally {
+            $env:KENSHI_PUBLISH_REPOS = $saved
+        }
+    }
 }
 
 Describe 'Test-KenshiBetaInMain' {
