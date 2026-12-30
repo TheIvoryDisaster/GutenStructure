@@ -14,7 +14,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../engine/src/Meitou.Game/Meitou.Game.csproj" />
+    <ProjectReference Include="$(MeitouEngineDir)src/Meitou.Game/Meitou.Game.csproj" />
     <ProjectReference Include="../ConsumerMod/ConsumerMod.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,81 @@
+<Project>
+
+  <!--
+    A shared engine clone (docs/shared-engine.md). When MeitouEngineDir names a standalone MeitouClient clone (fork engine mode,
+    tools\Use-ForkEngine.ps1) rather than a repository's own engine submodule, every mod repository builds against that one clone. Building it
+    from each of them wrote the same bin and obj folders, so two builds at once, or a build while the game ran from it, failed on locked files,
+    and every repository compiled it again in Debug and in Release.
+
+    So every project references the clone's Release build, whatever its own configuration (Release is what the game runs), and builds it only
+    when the clone's head has moved since it was last built: the first build after a checkout, pull or switch builds it and leaves a stamp,
+    and every build after that, in any repository, only reads its outputs and writes nothing in the clone.
+
+    Settings (Meitou.user.props or the command line):
+      MeitouBuildSharedEngine  true: build the clone as a project reference in this build's configuration every time, as before
+  -->
+
+  <PropertyGroup>
+    <_MeitouEngineFull Condition="'$(MeitouEngineDir)' != ''">$([MSBuild]::NormalizeDirectory('$(MeitouEngineDir)'))</_MeitouEngineFull>
+    <_MeitouOwnEngine>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'engine'))</_MeitouOwnEngine>
+    <!-- Standalone: neither this repository's engine nor another mod repository's (a framework built from source gets its consumer's). -->
+    <MeitouEngineStandalone Condition="'$(_MeitouEngineFull)' != '' and '$(_MeitouEngineFull)' != '$(_MeitouOwnEngine)'
+                                       and !Exists('$(_MeitouEngineFull)../build/gutenstructure') and '$(MeitouBuildSharedEngine)' != 'true'">true</MeitouEngineStandalone>
+    <!-- Written after a build that built the clone: an up-to-date Release build leaves its assemblies' times alone. -->
+    <_MeitouEngineStamp>$(_MeitouEngineFull)src/Meitou.Game/obj/Release/meitou-shared-engine.stamp</_MeitouEngineStamp>
+  </PropertyGroup>
+
+  <!-- The clone's head: .git/HEAD, and the branch file it names. A worktree's .git is a file: its head counts as unchanged. -->
+  <PropertyGroup Condition="'$(MeitouEngineStandalone)' == 'true' and Exists('$(_MeitouEngineFull).git/HEAD')">
+    <_MeitouEngineHeadFile>$(_MeitouEngineFull).git/HEAD</_MeitouEngineHeadFile>
+    <_MeitouEngineHead>$([System.IO.File]::ReadAllText('$(_MeitouEngineHeadFile)').Trim())</_MeitouEngineHead>
+    <_MeitouEngineRefFile Condition="$(_MeitouEngineHead.StartsWith('ref: '))">$(_MeitouEngineFull).git/$(_MeitouEngineHead.Substring(5))</_MeitouEngineRefFile>
+    <_MeitouEngineHeadTicks>$([System.IO.File]::GetLastWriteTimeUtc('$(_MeitouEngineHeadFile)').Ticks)</_MeitouEngineHeadTicks>
+    <_MeitouEngineRefTicks Condition="'$(_MeitouEngineRefFile)' != '' and Exists('$(_MeitouEngineRefFile)')">$([System.IO.File]::GetLastWriteTimeUtc('$(_MeitouEngineRefFile)').Ticks)</_MeitouEngineRefTicks>
+  </PropertyGroup>
+
+  <!-- Current: stamped after the head last moved. Then the engine projects are only asked for their outputs. -->
+  <PropertyGroup Condition="'$(MeitouEngineStandalone)' == 'true' and Exists('$(_MeitouEngineStamp)')">
+    <_MeitouEngineStampTicks>$([System.IO.File]::GetLastWriteTimeUtc('$(_MeitouEngineStamp)').Ticks)</_MeitouEngineStampTicks>
+    <MeitouEngineCurrent>true</MeitouEngineCurrent>
+    <MeitouEngineCurrent Condition="'$(_MeitouEngineHeadTicks)' != '' and $(_MeitouEngineHeadTicks) &gt; $(_MeitouEngineStampTicks)">false</MeitouEngineCurrent>
+    <MeitouEngineCurrent Condition="'$(_MeitouEngineRefTicks)' != '' and $(_MeitouEngineRefTicks) &gt; $(_MeitouEngineStampTicks)">false</MeitouEngineCurrent>
+  </PropertyGroup>
+
+  <!--
+    Release for every engine project reference, and GetTargetPath instead of Build while the clone is current. Set on the references as
+    configured, so it reaches the engine projects the SDK adds as transitive references (Meitou.Lua through Meitou.Game) and overrides the
+    configuration a solution build hands them.
+  -->
+  <Target Name="MeitouReferenceSharedEngine" AfterTargets="AssignProjectConfiguration" BeforeTargets="ResolveProjectReferences"
+          Condition="'$(MeitouEngineStandalone)' == 'true'">
+    <ItemGroup>
+      <_MeitouEngineReference Include="@(ProjectReferenceWithConfiguration)"
+          Condition="$([System.String]::Copy('%(ProjectReferenceWithConfiguration.FullPath)').Replace('\', '/').StartsWith('$(_MeitouEngineFull.Replace('\', '/'))'))" />
+      <ProjectReferenceWithConfiguration Remove="@(_MeitouEngineReference)" />
+      <_MeitouEngineReference>
+        <!-- The engine's API check hooks GetTargetPath and builds its references: off, as every mod repo's Directory.Build.rsp has it. -->
+        <SetConfiguration>Configuration=Release;ApiCompatValidateAssemblies=false</SetConfiguration>
+        <!-- A solution build removes the configuration from projects outside the solution, which would undo the one set above. -->
+        <GlobalPropertiesToRemove>$([System.String]::Copy('%(_MeitouEngineReference.GlobalPropertiesToRemove)').Replace('Configuration', ''))</GlobalPropertiesToRemove>
+      </_MeitouEngineReference>
+      <_MeitouEngineReference Condition="'$(MeitouEngineCurrent)' == 'true'">
+        <Targets>GetTargetPath</Targets>
+      </_MeitouEngineReference>
+      <ProjectReferenceWithConfiguration Include="@(_MeitouEngineReference)" />
+    </ItemGroup>
+    <Message Importance="normal" Condition="'$(MeitouEngineCurrent)' == 'true' and '@(_MeitouEngineReference)' != ''"
+             Text="$(MSBuildProjectName): referencing the shared engine's Release build in $(_MeitouEngineFull) without building it" />
+    <Message Importance="high" Condition="'$(MeitouEngineCurrent)' != 'true' and '@(_MeitouEngineReference)' != ''"
+             Text="$(MSBuildProjectName): building the shared engine in $(_MeitouEngineFull) (Release): its head moved since it was last built" />
+  </Target>
+
+  <!-- After a build that built the clone: stamp it, so the builds after this one only read it. -->
+  <Target Name="MeitouStampSharedEngine" AfterTargets="ResolveProjectReferences"
+          Condition="'$(MeitouEngineStandalone)' == 'true' and '$(MeitouEngineCurrent)' != 'true' and '@(_MeitouEngineReference)' != ''">
+    <Touch Files="$(_MeitouEngineStamp)" AlwaysCreate="true" ContinueOnError="true" />
+  </Target>
+
+  <!-- Play's engine build inside Visual Studio (Play/Play.csproj) writes the clone too: none while it is current. -->
+  <Import Project="Meitou.SharedEngine.Play.targets" Condition="'$(MeitouEngineCurrent)' == 'true' and '$(MSBuildProjectName)' == 'Play'" />
+
+</Project>

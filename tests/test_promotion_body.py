@@ -2,8 +2,8 @@ import unittest
 
 from scripts import promotion_body as pb
 
-HEADER = ('<!-- claude-projects-attribution: {"github_login":"TheIvoryDisaster"} -->\n'
-          '_Requested by **Matthew** · [project thread](https://claude.ai/code/project/x?thread=y)_')
+HEADER = '<!-- claude-projects-attribution: {"github_login":"TheIvoryDisaster"} -->'
+REQUESTED = '_Requested by **Matthew** · [project thread](https://claude.ai/code/project/x?thread=y)_'
 
 
 def commit(sha, message, parents=1):
@@ -26,6 +26,23 @@ class GroupingTests(unittest.TestCase):
         groups = pb.group_commits([commit("a", message), commit("b", message)])
         self.assertEqual(groups[0][2], ["It walked to the wrong shelf."])
 
+    def test_claude_attribution_in_a_squash_body_is_dropped(self):
+        message = ("Add Nexus uploads (#12)\n\n* Add a manual Check Nexus setup workflow\n\nChecks the variables.\n\n"
+                   "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n"
+                   "Claude-Session: https://claude.ai/code/session_012abc\n\n"
+                   "* Name an environment-level id\n\n"
+                   "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n"
+                   "Co-Authored-By: Someone Else <s@e.org>\n"
+                   "It also checks the API key.\n\n"
+                   "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
+                   "https://claude.ai/code/session_012abc\n")
+        body = pb.split_message(message)[1]
+        for gone in ("Claude", "anthropic", "claude.ai"):
+            self.assertNotIn(gone, body)
+        self.assertIn("* Add a manual Check Nexus setup workflow", body)
+        self.assertIn("* Name an environment-level id", body)
+        self.assertIn("Co-Authored-By: Someone Else <s@e.org>\nIt also checks the API key.", body)
+
     def test_a_body_that_is_only_trailers_is_empty(self):
         subject, body = pb.split_message("Fix it\n\nSigned-off-by: A <a@b>\n")
         self.assertEqual((subject, body), ("Fix it", ""))
@@ -38,6 +55,16 @@ class BodyTests(unittest.TestCase):
         self.assertTrue(body.startswith(HEADER + "\n\n" + pb.START))
         self.assertNotIn("hand-written", body)
         self.assertIn("- Add the soak timer (`aaaaaaa`)", body)
+
+    def test_requested_by_and_project_links_are_dropped(self):
+        first = pb.build_body(HEADER + "\n" + REQUESTED + "\n\nPromote.", [commit("a", "One")])
+        self.assertTrue(first.startswith(HEADER + "\n\n" + pb.START))
+        old = HEADER + "\n" + REQUESTED + "\n\n" + pb.START + "\n" + pb.END + "\n\nNotes.\n[thread](https://claude.ai/code/project/x)"
+        second = pb.build_body(old, [commit("a", "One\n\nWhy.\n\n" + REQUESTED)])
+        self.assertNotIn("Requested by", second)
+        self.assertNotIn("claude.ai", second)
+        self.assertTrue(second.startswith(HEADER + "\n"))
+        self.assertIn("Notes.", second)
 
     def test_later_runs_keep_text_outside_the_markers(self):
         first = pb.build_body(HEADER, [commit("a", "One")]) + "\n\nNeeds the bypass."

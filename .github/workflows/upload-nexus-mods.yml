@@ -4,7 +4,9 @@
 # - repository variables NEXUS_FILE_ID (the file the versions go to) and, for the changelog, NEXUS_MOD_ID. Callers run this job only
 #   when NEXUS_FILE_ID is set, so a repository without it has no Nexus job at all.
 # - secret NEXUS_API_KEY in the calling repository's `nexus-mods` environment, whose deployment branches and tags are release and
-#   <slug>-v*. Without the key the job uploads nothing and passes.
+#   <slug>-v*. Without the key the job uploads nothing and passes. The caller names it (`secrets: NEXUS_API_KEY: ...`): a reusable
+#   workflow sees no secret its caller does not pass, environment secrets included, and the environment's value then wins over the
+#   (empty) one passed. Never `secrets: inherit`, which would hand this workflow every secret of the caller.
 # The caller runs it after package-meitou-mod.yml has published the GitHub release, so a failed upload never holds back GitHub or
 # the Workshop. It reads the published zip and checks it against the release's SHA-256; it runs nothing from the caller.
 # Docs: docs/nexus-mods.md.
@@ -37,6 +39,10 @@ on:
         description: Archive the file's previous version on Nexus.
         type: boolean
         default: true
+    secrets:
+      NEXUS_API_KEY:
+        description: Pass `${{ secrets.NEXUS_API_KEY }}`. Its value comes from the nexus-mods environment of the upload job.
+        required: false
 
 permissions:
   contents: read
@@ -44,7 +50,7 @@ permissions:
 jobs:
   upload:
     runs-on: ubuntu-latest
-    # Environment secrets are read here, never passed by the caller; the environment's branch rules keep the key to release runs.
+    # The key's value is the nexus-mods environment's; the environment's branch rules keep it to release runs.
     environment: nexus-mods
     permissions:
       contents: read

@@ -13,11 +13,13 @@ def load():
 
 
 class UploadNexusModsTests(unittest.TestCase):
-    def test_key_comes_only_from_the_nexus_mods_environment(self):
-        """The key is an environment secret, so the environment's branch rules keep it to release runs; callers pass no secrets."""
+    def test_key_comes_from_the_nexus_mods_environment(self):
+        """The key is an environment secret, so the environment's branch rules keep it to release runs. A reusable workflow sees only
+        the secrets its caller names, environment secrets included, so the one key is declared (optional) and nothing else."""
         workflow = load()
         call = workflow[True]['workflow_call']
-        self.assertNotIn('secrets', call)
+        self.assertEqual(set(call['secrets']), {'NEXUS_API_KEY'})
+        self.assertFalse(call['secrets']['NEXUS_API_KEY'].get('required', False))
         self.assertEqual(workflow['jobs']['upload']['environment'], 'nexus-mods')
 
     def test_missing_key_uploads_nothing(self):
@@ -41,11 +43,16 @@ class UploadNexusModsTests(unittest.TestCase):
         docs = (ROOT / 'docs' / 'nexus-mods.md').read_text()
         block = re.search(r'```yaml\n(.*?)```', docs, re.S).group(1)
         caller = yaml.safe_load(block)['nexus']
-        self.assertNotIn('secrets', caller)
+        self.assertEqual(caller['secrets'], {'NEXUS_API_KEY': '${{ secrets.NEXUS_API_KEY }}'})
         inputs = load()[True]['workflow_call']['inputs']
         required = {name for name, spec in inputs.items() if spec.get('required')}
         self.assertTrue(required <= set(caller['with']))
         self.assertTrue(set(caller['with']) <= set(inputs))
+
+
+    def test_key_steps_read_the_declared_secret(self):
+        """Every use of a secret in the job is the declared key."""
+        self.assertEqual(set(re.findall(r'secrets\.(\w+)', WORKFLOW.read_text().split('jobs:', 1)[1])), {'NEXUS_API_KEY'})
 
 
 if __name__ == '__main__':
