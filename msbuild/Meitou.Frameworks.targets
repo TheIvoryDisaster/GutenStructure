@@ -77,4 +77,7 @@
     </ItemGroup>
   </Target>
 
+  <!-- A shared engine clone (fork engine mode) is referenced, not built, while its Release build is current (docs/shared-engine.md). -->
+  <Import Project="Meitou.SharedEngine.targets" />
+
 </Project>
