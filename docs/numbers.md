@@ -36,6 +36,7 @@ A framework that takes a number from its dependents, such as Husbandry's `AddSki
 | 5600-5699 | `repopulate.the.wasteland` | Meitou-Modding-Ecosystem/RepopulateTheWasteland |
 | 5700-5799 | `excavation` | Meitou-Modding-Ecosystem/kenshi-excavation |
 | 5800-5899 | `threeleggedbonedog.mod` | Meitou-Modding-Ecosystem/RustandRum |
+| 5900-5999 | `nitropex.recruitstatchecker` | xnitropex/Recruit-Anyone-Balanced |
 | 7300-7399 | `fiefdom` | teppuM/meitou-fiefdom |
 
 ## Rules
