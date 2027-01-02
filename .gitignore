@@ -12,3 +12,4 @@ crash.log
 __pycache__/
 tools/refcheck/bin/
 tools/refcheck/obj/
+testResults.xml
