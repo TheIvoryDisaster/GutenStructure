@@ -181,6 +181,41 @@ Describe 'Update-KenshiMod' {
     }
 }
 
+Describe 'Update-KenshiMod running games' {
+    BeforeAll {
+        $script:Player = Join-Path $TestDrive 'player'
+        $script:Copy = Join-Path $TestDrive 'copy'
+        New-Item -ItemType Directory -Path $script:Player, $script:Copy -Force | Out-Null
+        Set-Content (Join-Path $script:Copy 'meitou-test-copy') ''
+    }
+
+    It 'tells a test copy by the marker beside its exe' {
+        Test-KenshiTestCopy (Join-Path $script:Copy 'MeitouClient.exe') | Should -BeTrue
+        Test-KenshiTestCopy (Join-Path $script:Player 'MeitouClient.exe') | Should -BeFalse
+        Test-KenshiTestCopy $null | Should -BeFalse
+    }
+
+    It 'stops only for the player''s own games' {
+        $games = @(
+            [pscustomobject]@{ Id = 1; Path = (Join-Path $script:Player 'MeitouClient.exe') }
+            [pscustomobject]@{ Id = 2; Path = (Join-Path $script:Copy 'MeitouClient.exe') }
+        )
+        (Get-KenshiPlayerGames $games).Id | Should -Be @(1)
+        Get-KenshiPlayerGames @($games[1]) | Should -BeNullOrEmpty
+        Get-KenshiPlayerGames @() | Should -BeNullOrEmpty
+    }
+
+    It 'sees a DLL another process holds open' {
+        $dll = Join-Path $TestDrive 'Mod.dll'
+        Set-Content $dll 'x'
+        Test-KenshiFileLocked $dll | Should -BeFalse
+        $held = [System.IO.File]::Open($dll, 'Open', 'Read', 'Read')
+        try { Test-KenshiFileLocked $dll | Should -BeTrue }
+        finally { $held.Close() }
+        Test-KenshiFileLocked (Join-Path $TestDrive 'missing.dll') | Should -BeFalse
+    }
+}
+
 Describe 'Install-KenshiCommands' {
     BeforeAll { $script:Block = Get-KenshiProfileBlock 'C:\repos\GutenStructure\tools\kenshi-commands' }
 

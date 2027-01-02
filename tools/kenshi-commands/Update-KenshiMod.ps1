@@ -17,6 +17,10 @@
 # (those would escape the limit), and
 # there is a -CooldownSeconds pause after each build. -FullSpeed builds as before: every core, normal priority.
 #
+# A running game stops the run only when it is the player's own: a test copy (a game folder with a meitou-test-copy file
+# beside MeitouClient.exe, as agents' test setups make) locks none of the files built or installed here. A mod whose
+# installed DLL is still locked is skipped and named in the summary.
+#
 #   Update-KenshiMod                 every matching repo under $env:USERPROFILE\source\repos
 #   Update-KenshiMod -Force          build every matching repo, changed or not
 #   Update-KenshiMod -FullSpeed      no throttling (also the stress test after hardware changes)
@@ -121,8 +125,34 @@ function Invoke-KenshiBuild([string]$Target, [bool]$FullSpeed, [int]$Threads) {
     }
 }
 
-# Copies each built mod (a folder with meitou.json and <mod>.csproj) into Kenshi\mods.
+# A test copy of the game: its folder holds a meitou-test-copy marker beside the exe.
+function Test-KenshiTestCopy([string]$ExePath) {
+    if (-not $ExePath) { return $false }
+    return Test-Path (Join-Path (Split-Path $ExePath -Parent) 'meitou-test-copy')
+}
+
+# The running games that may lock the installed mods: every MeitouClient process but test copies.
+function Get-KenshiPlayerGames($Processes = @(Get-Process MeitouClient -ErrorAction SilentlyContinue)) {
+    return @($Processes | Where-Object { $_ -and -not (Test-KenshiTestCopy $_.Path) })
+}
+
+# True while another process holds the file open.
+function Test-KenshiFileLocked([string]$Path) {
+    if (-not (Test-Path $Path)) { return $false }
+    try {
+        $stream = [System.IO.File]::Open($Path, 'Open', 'ReadWrite', 'None')
+        $stream.Close()
+        return $false
+    }
+    catch [System.IO.IOException] {
+        return $true
+    }
+}
+
+# Copies each built mod (a folder with meitou.json and <mod>.csproj) into Kenshi\mods. Returns the mods left out because a
+# running process holds their installed DLL.
 function Install-KenshiModBuild([string]$Repo) {
+    $locked = @()
     $kenshi = $env:KENSHI_PATH
     if (-not $kenshi) { $kenshi = 'C:\Program Files (x86)\Steam\steamapps\common\Kenshi' }
     $modsDir = Join-Path $kenshi 'mods'
@@ -142,6 +172,11 @@ function Install-KenshiModBuild([string]$Repo) {
             Write-Host "    $mod`: installed build is current" -ForegroundColor Green
             continue
         }
+        if (Test-KenshiFileLocked $installed) {
+            Write-Host "    $mod`: $installed is in use by a running game or test, not installed" -ForegroundColor Yellow
+            $locked += $mod
+            continue
+        }
         New-Item -ItemType Directory -Force $dest | Out-Null
         Copy-Item (Join-Path $out '*.dll'), (Join-Path $out '*.pdb') $dest -Force
         Copy-Item (Join-Path $dir.FullName 'meitou.json') $dest -Force
@@ -151,6 +186,7 @@ function Install-KenshiModBuild([string]$Repo) {
             Write-Host "    $mod`: could not install to $dest" -ForegroundColor Red
         }
     }
+    return $locked
 }
 
 function Update-KenshiMod {
@@ -162,8 +198,8 @@ function Update-KenshiMod {
         [int]$BuildThreads = (Get-KenshiDefaultBuildThreads),
         [int]$CooldownSeconds = 10
     )
-    $game = Get-Process MeitouClient -ErrorAction SilentlyContinue
-    if ($game) {
+    $game = Get-KenshiPlayerGames
+    if ($game.Count -gt 0) {
         Write-Host "Close Meitou first (process $($game.Id -join ', ')): a running game locks the mod files." -ForegroundColor Yellow
         return
     }
@@ -217,7 +253,8 @@ function Update-KenshiMod {
         $code = Invoke-KenshiBuild $target $FullSpeed.IsPresent $BuildThreads
         if (-not $FullSpeed -and $CooldownSeconds -gt 0) { Start-Sleep -Seconds $CooldownSeconds }
         if ($code -ne 0) { $summary += "$name`: BUILD FAILED"; Write-Host "  build failed: nothing new is installed" -ForegroundColor Red; continue }
-        Install-KenshiModBuild $path
+        $locked = @(Install-KenshiModBuild $path)
+        if ($locked.Count -gt 0) { $summary += "$name`: built, $($locked -join ', ') skipped: in use by a running game or test"; continue }
         $summary += "$name`: built"
     }
 
